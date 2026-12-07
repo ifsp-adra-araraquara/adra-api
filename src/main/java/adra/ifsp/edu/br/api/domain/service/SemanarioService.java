@@ -161,6 +161,14 @@ public class SemanarioService {
         return turma.getTurmaId() + ":" + oficina.getOficinaId();
     }
 
+    /** Um semanário (tela de impressão). */
+    @Transactional(readOnly = true)
+    public SemanarioResponseDTO buscar(Long semanarioId) {
+        return semanarioRepository.findComDetalhesBySemanarioId(semanarioId)
+                .map(SemanarioResponseDTO::de)
+                .orElseThrow(() -> new EntidadeNaoEncontradaException("Semanário não encontrado: id " + semanarioId));
+    }
+
     @Transactional(readOnly = true)
     public List<SemanarioResponseDTO> listarPorOficina(Long oficinaId) {
         return semanarioRepository.findByOficina_OficinaIdOrderBySemanaInicioDesc(oficinaId).stream()

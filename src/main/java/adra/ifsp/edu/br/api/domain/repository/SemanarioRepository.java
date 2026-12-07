@@ -20,6 +20,10 @@ public interface SemanarioRepository extends JpaRepository<Semanario, Long>, Jpa
 
     List<Semanario> findByOficina_OficinaIdOrderBySemanaInicioDesc(Long oficinaId);
 
+    /** Um semanário para imprimir, já com oficina, grupo e autor. */
+    @EntityGraph(attributePaths = {"oficina", "turma", "enviadoPor"})
+    Optional<Semanario> findComDetalhesBySemanarioId(Long semanarioId);
+
     /** Tela Semanários da coordenação (filtros em SemanarioSpecification), já com oficina, grupo e autor — sem N+1. */
     @EntityGraph(attributePaths = {"oficina", "turma", "enviadoPor"})
     Page<Semanario> findAll(Specification<Semanario> spec, Pageable pageable);

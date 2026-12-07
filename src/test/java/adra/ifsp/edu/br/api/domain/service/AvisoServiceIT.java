@@ -254,6 +254,12 @@ class AvisoServiceIT {
         assertThat(grupos.get(1).oficinas())
                 .extracting(o -> o.nomeOficina(), o -> o.semanario().conteudoPrevisto(), o -> o.temMaterial())
                 .containsExactly(tuple("Futebol Semana", "Chute a gol", false));
+        // Um semanário para imprimir: todos os campos, e 404 quando não existe.
+        assertThat(semanarioService.buscar(passes.getSemanarioId()))
+                .extracting(s -> s.nomeOficina(), s -> s.nomeTurma(), s -> s.conteudoPrevisto(), s -> s.nomeEnviadoPor())
+                .containsExactly("Futebol Semana", "Semana Grupo A", "Passes curtos", "Usuário OFICINEIRO");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> semanarioService.buscar(passes.getSemanarioId() + 9999))
+                .isInstanceOf(adra.ifsp.edu.br.api.exception.EntidadeNaoEncontradaException.class);
         // Semana sem envio: tudo pendente, só os vínculos ativos.
         assertThat(semanarioService.daSemana(segunda.plusWeeks(1)).stream()
                 .filter(g -> g.nomeTurma().startsWith("Semana Grupo")).toList())

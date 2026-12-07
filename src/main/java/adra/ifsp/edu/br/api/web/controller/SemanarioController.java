@@ -63,6 +63,13 @@ public class SemanarioController {
         return ResponseEntity.ok(semanarioService.daSemana(semana));
     }
 
+    /** Um semanário para imprimir: coordenação, Assistente Social ou o oficineiro da oficina. */
+    @PreAuthorize("hasAnyRole('COORDENADOR', 'ASSISTENTE_SOCIAL') or (hasRole('OFICINEIRO') and @acessoTurma.podeAcessarSemanario(#id))")
+    @GetMapping("/{id:\\d+}")
+    public ResponseEntity<SemanarioResponseDTO> buscar(@PathVariable Long id) {
+        return ResponseEntity.ok(semanarioService.buscar(id));
+    }
+
     @PreAuthorize("hasRole('OFICINEIRO')")
     @GetMapping("/meus")
     public ResponseEntity<List<SemanarioResponseDTO>> meus() {

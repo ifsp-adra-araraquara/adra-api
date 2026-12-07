@@ -162,6 +162,7 @@ class AcessoPorPerfilIT {
                 arguments(HttpMethod.GET, "/api/semanarios/meus", Set.of(OFICINEIRO)),
                 arguments(HttpMethod.GET, "/api/semanarios", Set.of(COORDENADOR)),
                 arguments(HttpMethod.GET, "/api/semanarios/semana?semana=2026-11-23", Set.of(COORDENADOR)),
+                arguments(HttpMethod.GET, "/api/semanarios/" + INEXISTENTE, Set.of(COORDENADOR, ASSISTENTE_SOCIAL)),
                 arguments(HttpMethod.GET, "/api/excecoes-calendario", Set.of(COORDENADOR, ASSISTENTE_SOCIAL, EDUCADOR_SOCIAL, OFICINEIRO)),
                 arguments(HttpMethod.GET, "/api/notas-calendario", Set.of(COORDENADOR, ASSISTENTE_SOCIAL, EDUCADOR_SOCIAL, OFICINEIRO)),
                 arguments(HttpMethod.DELETE, "/api/notas-calendario/" + INEXISTENTE, Set.of(COORDENADOR)),
