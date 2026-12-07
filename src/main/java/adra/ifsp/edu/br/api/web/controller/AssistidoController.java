@@ -17,6 +17,7 @@ import adra.ifsp.edu.br.api.domain.dto.assistido.ResultadoLinhaLoteDTO;
 import adra.ifsp.edu.br.api.domain.dto.turma.VinculoTurmaAssistidoResponseDTO;
 import adra.ifsp.edu.br.api.domain.enums.StatusGeral;
 import adra.ifsp.edu.br.api.domain.service.AssistidoLoteService;
+import adra.ifsp.edu.br.api.domain.service.AnoTrabalhoResolver;
 import adra.ifsp.edu.br.api.domain.service.AssistidoService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +31,7 @@ public class AssistidoController {
 
     private final AssistidoService assistidoService;
     private final AssistidoLoteService assistidoLoteService;
+    private final AnoTrabalhoResolver anoTrabalho;
 
     @PreAuthorize("hasAnyRole('COORDENADOR', 'ASSISTENTE_SOCIAL')")
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -59,10 +61,11 @@ public class AssistidoController {
             @RequestParam(required = false) StatusGeral status,
             @RequestParam(defaultValue = "false") boolean emAcompanhamento,
             @RequestParam(defaultValue = "false") boolean proximoAno,
+            @RequestParam(required = false) Integer ano,
             @RequestParam(defaultValue = "0") int pagina,
             @RequestParam(defaultValue = "20") int tamanho) {
         return ResponseEntity.ok(assistidoService.listarPaginado(
-                busca, turmaId, oficinaId, status, emAcompanhamento, proximoAno, pagina, tamanho));
+                busca, turmaId, oficinaId, status, emAcompanhamento, proximoAno, anoTrabalho.resolver(ano), pagina, tamanho));
     }
 
     /** Totais das abas da listagem (Todos / Ativos / Inativos / Em acompanhamento). */
@@ -72,8 +75,9 @@ public class AssistidoController {
     public ResponseEntity<AssistidoContagemDTO> contar(
             @RequestParam(required = false) String busca,
             @RequestParam(required = false) Long turmaId,
-            @RequestParam(required = false) Long oficinaId) {
-        return ResponseEntity.ok(assistidoService.contar(busca, turmaId, oficinaId));
+            @RequestParam(required = false) Long oficinaId,
+            @RequestParam(required = false) Integer ano) {
+        return ResponseEntity.ok(assistidoService.contar(busca, turmaId, oficinaId, anoTrabalho.resolver(ano)));
     }
 
     /**

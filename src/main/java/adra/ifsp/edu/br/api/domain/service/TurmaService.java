@@ -113,10 +113,16 @@ public class TurmaService {
 
     @Cacheable(CacheConfig.ESTRUTURA)
     public List<TurmaResponseDTO> listarComFiltros(String nome, Turno turno, Boolean ativo) {
+        return listarComFiltros(nome, turno, ativo, null);
+    }
+
+    /** {@code ano}: ano de trabalho que não é o corrente — a ocupação passa a ser a daquele ano. */
+    @Cacheable(CacheConfig.ESTRUTURA)
+    public List<TurmaResponseDTO> listarComFiltros(String nome, Turno turno, Boolean ativo, Integer ano) {
         Specification<Turma> spec = TurmaSpecification.comFiltros(nome, turno, ativo);
         List<Turma> turmas = turmaRepository.findAll(spec);
 
-        Map<Long, Integer> matriculadosPorTurma = contarAtivosPorTurma(turmas);
+        Map<Long, Integer> matriculadosPorTurma = ano == null ? contarAtivosPorTurma(turmas) : contarNoAno(turmas, ano);
         Map<Long, List<Long>> oficinasPorTurma = oficinasPorTurma(turmas);
 
         return turmas.stream()
@@ -202,6 +208,17 @@ public class TurmaService {
                         linha -> (Long) linha[0],
                         linha -> ((Long) linha[1]).intValue()
                 ));
+    }
+
+    /** Ocupação no ano: 01/01 para ano futuro (início dos vínculos da rematrícula), 31/12 para ano passado. */
+    private Map<Long, Integer> contarNoAno(List<Turma> turmas, int ano) {
+        if (turmas.isEmpty()) {
+            return Map.of();
+        }
+        LocalDate referencia = ano > LocalDate.now().getYear() ? LocalDate.of(ano, 1, 1) : LocalDate.of(ano, 12, 31);
+        List<Long> turmaIds = turmas.stream().map(Turma::getTurmaId).toList();
+        return turmaAlunosRepository.contarPorTurmaNoAno(turmaIds, ano, referencia).stream()
+                .collect(Collectors.toMap(linha -> (Long) linha[0], linha -> ((Long) linha[1]).intValue()));
     }
 
     @CacheEvict(cacheNames = {CacheConfig.ESTRUTURA, CacheConfig.PAINEL}, allEntries = true)

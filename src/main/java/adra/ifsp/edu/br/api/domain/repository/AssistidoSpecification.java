@@ -1,10 +1,14 @@
 package adra.ifsp.edu.br.api.domain.repository;
 
 import adra.ifsp.edu.br.api.domain.enums.StatusGeral;
+import adra.ifsp.edu.br.api.domain.enums.StatusMatricula;
 import adra.ifsp.edu.br.api.domain.model.Assistido;
+import adra.ifsp.edu.br.api.domain.model.Matricula;
 import adra.ifsp.edu.br.api.domain.model.OficinaTurma;
 import adra.ifsp.edu.br.api.domain.model.TurmaAlunos;
 import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
@@ -125,6 +129,60 @@ public class AssistidoSpecification {
         return (root, query, cb) -> proximoAno
                 ? cb.greaterThan(root.get("dataEntrada"), hoje)
                 : cb.lessThanOrEqualTo(root.get("dataEntrada"), hoje);
+    }
+
+    /**
+     * Atendidos do ano de trabalho: quem tem matrícula naquele ano. Atendido sem nenhuma
+     * matrícula (cadastro anterior à matrícula anual) aparece no ano corrente, para não sumir.
+     * Com {@code status}: Ativos = matrícula do ano ATIVA ou ENCERRADA (concluiu o ano);
+     * Inativos = DESLIGADA. Sem matrícula, vale o status da ficha.
+     */
+    public static Specification<Assistido> doAno(int ano, int anoCorrente, StatusGeral status) {
+        return (root, query, cb) -> {
+            Subquery<Long> doAno = query.subquery(Long.class);
+            Root<Matricula> m = doAno.from(Matricula.class);
+            List<Predicate> daMatricula = new ArrayList<>(List.of(
+                    cb.equal(m.get("assistido"), root),
+                    cb.equal(m.get("ano"), ano)));
+            if (status == StatusGeral.ATIVO) {
+                daMatricula.add(m.get("status").in(StatusMatricula.ATIVA, StatusMatricula.ENCERRADA));
+            } else if (status == StatusGeral.INATIVO) {
+                daMatricula.add(cb.equal(m.get("status"), StatusMatricula.DESLIGADA));
+            }
+            doAno.select(m.get("matriculaId")).where(daMatricula.toArray(new Predicate[0]));
+            Predicate temMatriculaNoAno = cb.exists(doAno);
+            if (ano != anoCorrente) {
+                return temMatriculaNoAno;
+            }
+
+            Subquery<Long> qualquer = query.subquery(Long.class);
+            Root<Matricula> outra = qualquer.from(Matricula.class);
+            qualquer.select(outra.get("matriculaId")).where(cb.equal(outra.get("assistido"), root));
+            Predicate semMatricula = cb.not(cb.exists(qualquer));
+            if (status != null) {
+                semMatricula = cb.and(semMatricula, cb.equal(root.get("status"), status));
+            }
+            return cb.or(temMatriculaNoAno, semMatricula);
+        };
+    }
+
+    /**
+     * Grupo no ano de trabalho: vínculo (turma_aluno) com o grupo que cruza o ano e é da
+     * matrícula daquele ano — ou sem matrícula (anterior à matrícula anual), como na chamada.
+     */
+    public static Specification<Assistido> noGrupoNoAno(Long turmaId, int ano) {
+        return (root, query, cb) -> {
+            Subquery<Long> vinculo = query.subquery(Long.class);
+            Root<TurmaAlunos> ta = vinculo.from(TurmaAlunos.class);
+            Join<TurmaAlunos, Matricula> m = ta.join("matricula", JoinType.LEFT);
+            vinculo.select(ta.get("turmaAlunoId")).where(
+                    cb.equal(ta.get("turma").get("turmaId"), turmaId),
+                    cb.equal(ta.get("assistido"), root),
+                    cb.lessThanOrEqualTo(ta.get("dataEntrada"), LocalDate.of(ano, 12, 31)),
+                    cb.or(cb.isNull(ta.get("dataSaida")), cb.greaterThanOrEqualTo(ta.get("dataSaida"), LocalDate.of(ano, 1, 1))),
+                    cb.or(cb.isNull(m.get("matriculaId")), cb.equal(m.get("ano"), ano)));
+            return cb.exists(vinculo);
+        };
     }
 
     /** Termo só com dígitos e pontuação de CPF (ex.: "123", "123.456"): também busca no CPF. */

@@ -4,6 +4,7 @@ import adra.ifsp.edu.br.api.domain.enums.StatusGeral;
 import adra.ifsp.edu.br.api.domain.model.Assistido;
 import adra.ifsp.edu.br.api.domain.model.Turma;
 import adra.ifsp.edu.br.api.domain.model.TurmaAlunos;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -58,6 +59,7 @@ public interface TurmaAlunosRepository extends JpaRepository<TurmaAlunos, Long> 
                 .toList();
     }
 
+    @EntityGraph(attributePaths = "matricula")
     List<TurmaAlunos> findByTurma_TurmaIdAndAssistidoIn(Long turmaId, Collection<Assistido> assistidos);
 
     /**
@@ -91,4 +93,21 @@ public interface TurmaAlunosRepository extends JpaRepository<TurmaAlunos, Long> 
             @Param("fim") LocalDate fim,
             @Param("anoInicio") Integer anoInicio,
             @Param("anoFim") Integer anoFim);
+
+    /**
+     * Ocupação dos grupos num ano que não é o corrente: quem tem vínculo no grupo na data de
+     * referência (01/01 de um ano futuro, 31/12 de um ano passado), pela matrícula daquele ano
+     * não desligada. O desligamento não fecha o vínculo, por isso o status é o da matrícula.
+     */
+    @Query("""
+            select ta.turma.turmaId, count(distinct ta.assistido.assistidoId) from TurmaAlunos ta
+            join ta.matricula m
+            where ta.turma.turmaId in :turmaIds
+              and m.ano = :ano and m.status <> adra.ifsp.edu.br.api.domain.enums.StatusMatricula.DESLIGADA
+              and ta.dataEntrada <= :referencia
+              and (ta.dataSaida is null or ta.dataSaida >= :referencia)
+            group by ta.turma.turmaId
+            """)
+    List<Object[]> contarPorTurmaNoAno(@Param("turmaIds") Collection<Long> turmaIds, @Param("ano") Integer ano,
+                                       @Param("referencia") LocalDate referencia);
 }

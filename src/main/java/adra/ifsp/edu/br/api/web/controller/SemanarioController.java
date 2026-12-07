@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import adra.ifsp.edu.br.api.domain.dto.semanario.SemanaDoGrupoDTO;
 import adra.ifsp.edu.br.api.domain.dto.semanario.SemanarioRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.semanario.SemanarioResponseDTO;
+import adra.ifsp.edu.br.api.domain.service.AnoTrabalhoResolver;
 import adra.ifsp.edu.br.api.domain.service.SemanarioService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +22,7 @@ import java.util.List;
 public class SemanarioController {
 
     private final SemanarioService semanarioService;
+    private final AnoTrabalhoResolver anoTrabalho;
 
     /** O oficineiro envia (ou atualiza) o semanário da semana de um grupo da sua oficina. */
     @PreAuthorize("hasRole('OFICINEIRO') and @acessoTurma.ehOficineiroDaOficina(#dto.oficinaId())")
@@ -47,10 +49,11 @@ public class SemanarioController {
             @RequestParam(required = false) Long turmaId,
             @RequestParam(required = false) Long oficinaId,
             @RequestParam(required = false) String busca,
+            @RequestParam(required = false) Integer ano,
             @RequestParam(defaultValue = "0") int pagina,
             @RequestParam(defaultValue = "20") int tamanho
     ) {
-        return ResponseEntity.ok(semanarioService.listar(semana, turmaId, oficinaId, busca,
+        return ResponseEntity.ok(semanarioService.listar(semana, turmaId, oficinaId, busca, anoTrabalho.resolver(ano),
                 Math.max(pagina, 0), Math.min(Math.max(tamanho, 1), 100)));
     }
 

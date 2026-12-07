@@ -25,4 +25,7 @@ public interface ChamadaRepository extends JpaRepository<Chamada, Long> {
 
     @EntityGraph(attributePaths = {"turma", "criadoPor"})
     List<Chamada> findByDataChamadaBetween(LocalDate inicio, LocalDate fim);
+
+    /** Chamadas lançadas no intervalo (o ano letivo não pode deixar nenhuma de fora). */
+    long countByDataChamadaBetween(LocalDate inicio, LocalDate fim);
 }

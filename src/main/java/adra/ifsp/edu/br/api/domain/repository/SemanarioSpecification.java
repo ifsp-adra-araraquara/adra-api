@@ -19,6 +19,21 @@ public final class SemanarioSpecification {
      * @param busca  procura em conteúdos, estratégias, recursos, grupo, oficina e em quem enviou
      */
     public static Specification<Semanario> comFiltros(LocalDate semana, Long turmaId, Long oficinaId, String busca) {
+        return comFiltros(semana, turmaId, oficinaId, busca, null);
+    }
+
+    /** {@code ano}: só as semanas que começam naquele ano (ano civil, para não esconder semanários de janeiro). */
+    public static Specification<Semanario> comFiltros(LocalDate semana, Long turmaId, Long oficinaId, String busca,
+                                                      Integer ano) {
+        Specification<Semanario> filtros = filtros(semana, turmaId, oficinaId, busca);
+        if (ano == null) {
+            return filtros;
+        }
+        return filtros.and((root, query, cb) -> cb.between(root.get("semanaInicio"),
+                LocalDate.of(ano, 1, 1), LocalDate.of(ano, 12, 31)));
+    }
+
+    private static Specification<Semanario> filtros(LocalDate semana, Long turmaId, Long oficinaId, String busca) {
         return (root, query, cb) -> {
             List<Predicate> predicados = new ArrayList<>();
 
