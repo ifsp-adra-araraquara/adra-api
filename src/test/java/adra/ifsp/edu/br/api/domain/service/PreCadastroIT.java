@@ -1,6 +1,7 @@
 package adra.ifsp.edu.br.api.domain.service;
 
 import adra.ifsp.edu.br.api.ContainerPostgresAdra;
+import adra.ifsp.edu.br.api.PeriodoDeTeste;
 import adra.ifsp.edu.br.api.domain.dto.assistido.AssistidoRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.comum.EnderecoDTO;
 import adra.ifsp.edu.br.api.domain.dto.precadastro.ObservacaoPreCadastroRequestDTO;
@@ -30,6 +31,7 @@ import adra.ifsp.edu.br.api.infra.armazenamento.ArmazenamentoArquivos;
 import adra.ifsp.edu.br.api.infra.TurnstileClient;
 import com.jayway.jsonpath.JsonPath;
 import com.zaxxer.hikari.HikariDataSource;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -146,6 +148,7 @@ class PreCadastroIT {
         jdbcTemplate.execute("alter table adra.log_auditoria alter column data_hora set default now()");
         when(storage.provedor()).thenReturn(ProvedorArmazenamento.SUPABASE);
         when(turnstile.tokenValido(TOKEN_VALIDO)).thenReturn(true);
+        PeriodoDeTeste.abrirAnoCorrente(jdbcTemplate);
         doAnswer(chamada -> {
             assertThat(conexoesEmUso()).isZero();
             return null;
@@ -154,6 +157,11 @@ class PreCadastroIT {
             assertThat(conexoesEmUso()).isZero();
             return URI.create("https://storage.test/arquivo");
         });
+    }
+
+    @AfterEach
+    void fecharPeriodo() {
+        PeriodoDeTeste.fecharTodos(jdbcTemplate);
     }
 
     @Test

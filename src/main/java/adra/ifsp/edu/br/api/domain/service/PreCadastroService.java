@@ -103,6 +103,8 @@ public class PreCadastroService {
         if (dto.site() != null && !dto.site().isBlank()) {
             return null;
         }
+        // Fora do período o link está encerrado: recusa antes do captcha e do upload.
+        int anoReferencia = periodoMatriculaService.anoDaInscricaoAberta();
         validarCondicionais(dto.dados());
         validarAnexos(anexos);
         if (!turnstile.tokenValido(captcha)) {
@@ -121,7 +123,7 @@ public class PreCadastroService {
                     .responsavelNome(nomeDoResponsavel(dto.dados()))
                     .responsavelTelefone(telefoneDoResponsavel(dto.dados()))
                     .dados(dto.dados())
-                    .anoReferencia(periodoMatriculaService.anoDaInscricao())
+                    .anoReferencia(anoReferencia)
                     .ipOrigem(ip)
                     .build();
             repository.save(registro);

@@ -46,6 +46,13 @@ public class MatriculaController {
         return ResponseEntity.ok(periodoMatriculaService.salvar(ano, dto));
     }
 
+    /** Fecha as inscrições do ano hoje mesmo (só o Coordenador). */
+    @PreAuthorize("hasRole('COORDENADOR')")
+    @PostMapping("/periodos/{ano}/encerrar")
+    public ResponseEntity<PeriodoMatriculaDTO> encerrarPeriodo(@PathVariable int ano) {
+        return ResponseEntity.ok(periodoMatriculaService.encerrar(ano));
+    }
+
     /** Ano esperando encerramento, com a prévia; 204 quando não há. */
     @PreAuthorize("hasAnyRole('COORDENADOR', 'ASSISTENTE_SOCIAL')")
     @GetMapping("/encerramento-pendente")

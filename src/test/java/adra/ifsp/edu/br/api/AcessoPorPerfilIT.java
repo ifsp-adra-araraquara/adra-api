@@ -39,6 +39,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
@@ -81,6 +82,9 @@ class AcessoPorPerfilIT {
 
     @Autowired
     private MockMvc mvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Autowired
     private UsuarioRepository usuarioRepository;
@@ -157,6 +161,7 @@ class AcessoPorPerfilIT {
                 arguments(HttpMethod.GET, "/api/semanarios/oficina/" + INEXISTENTE, Set.of(COORDENADOR, ASSISTENTE_SOCIAL)),
                 arguments(HttpMethod.GET, "/api/semanarios/meus", Set.of(OFICINEIRO)),
                 arguments(HttpMethod.GET, "/api/semanarios", Set.of(COORDENADOR)),
+                arguments(HttpMethod.GET, "/api/semanarios/semana?semana=2026-11-23", Set.of(COORDENADOR)),
                 arguments(HttpMethod.GET, "/api/excecoes-calendario", Set.of(COORDENADOR, ASSISTENTE_SOCIAL, EDUCADOR_SOCIAL, OFICINEIRO)),
                 arguments(HttpMethod.GET, "/api/notas-calendario", Set.of(COORDENADOR, ASSISTENTE_SOCIAL, EDUCADOR_SOCIAL, OFICINEIRO)),
                 arguments(HttpMethod.DELETE, "/api/notas-calendario/" + INEXISTENTE, Set.of(COORDENADOR)),
@@ -281,6 +286,7 @@ class AcessoPorPerfilIT {
     /** Sem login e contra o schema das migrations (enum de auditoria incluso). Dados inventados. */
     @Test
     void linkPublicoDePreCadastroGravaSemLogin() throws Exception {
+        PeriodoDeTeste.abrirAnoCorrente(jdbc);
         when(turnstile.tokenValido("token-valido")).thenReturn(true);
         when(storage.provedor()).thenReturn(ProvedorArmazenamento.SUPABASE);
         String corpo = """
@@ -303,6 +309,7 @@ class AcessoPorPerfilIT {
                         .param("captcha", "token-valido")
                         .header("X-Forwarded-For", "acesso-" + UUID.randomUUID()))
                 .andExpect(status().isCreated());
+        PeriodoDeTeste.fecharTodos(jdbc);
     }
 
     @Test

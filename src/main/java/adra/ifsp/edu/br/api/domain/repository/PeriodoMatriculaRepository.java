@@ -22,4 +22,7 @@ public interface PeriodoMatriculaRepository extends JpaRepository<PeriodoMatricu
             limit 1
             """)
     Optional<PeriodoMatricula> findAbertoEm(@Param("dia") LocalDate dia);
+
+    /** Próximo período que ainda vai abrir (para o link encerrado dizer quando volta). */
+    Optional<PeriodoMatricula> findFirstByInicioAfterOrderByInicioAsc(LocalDate dia);
 }

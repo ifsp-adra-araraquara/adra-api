@@ -20,8 +20,8 @@ import adra.ifsp.edu.br.api.exception.RegraNegocioException;
 import lombok.RequiredArgsConstructor;
 
 /**
- * Período de matrícula: decide de que ano é cada inscrição do link público.
- * Sem período aberto, a inscrição é do ano corrente (o link nunca fica fora do ar).
+ * Período de matrícula: decide se o link público recebe inscrições hoje e de que ano elas são.
+ * Sem período aberto, o link fica encerrado: mostra o aviso e recusa o envio.
  */
 @Service
 @RequiredArgsConstructor
@@ -33,20 +33,29 @@ public class PeriodoMatriculaService {
     private final AuditoriaService auditoriaService;
     private final EncerramentoAnoRepository encerramentoRepository;
 
+    static final String MENSAGEM_ENCERRADO =
+            "As inscrições estão encerradas. Procure a ADRA para saber quando abrem de novo.";
+
     @Transactional(readOnly = true)
     public InscricaoAbertaDTO inscricaoDeHoje() {
         LocalDate hoje = LocalDate.now();
-        // Sem período aberto: o ano corrente, ou o seguinte se o corrente já foi encerrado.
-        int semPeriodo = encerramentoRepository.existsById(hoje.getYear()) ? hoje.getYear() + 1 : hoje.getYear();
         return repository.findAbertoEm(hoje)
-                .map(periodo -> new InscricaoAbertaDTO(periodo.getAno(), true))
-                .orElseGet(() -> new InscricaoAbertaDTO(semPeriodo, false));
+                .map(periodo -> new InscricaoAbertaDTO(periodo.getAno(), true, periodo.getFim(), null))
+                .orElseGet(() -> {
+                    // Encerrado: o ano de referência da equipe é o corrente, ou o seguinte se o corrente já foi encerrado.
+                    int ano = encerramentoRepository.existsById(hoje.getYear()) ? hoje.getYear() + 1 : hoje.getYear();
+                    LocalDate abreEm = repository.findFirstByInicioAfterOrderByInicioAsc(hoje)
+                            .map(PeriodoMatricula::getInicio).orElse(null);
+                    return new InscricaoAbertaDTO(ano, false, null, abreEm);
+                });
     }
 
-    /** Ano gravado no pré-cadastro enviado hoje. */
+    /** Ano gravado no pré-cadastro enviado hoje; fora do período, recusa o envio. */
     @Transactional(readOnly = true)
-    public int anoDaInscricao() {
-        return inscricaoDeHoje().ano();
+    public int anoDaInscricaoAberta() {
+        return repository.findAbertoEm(LocalDate.now())
+                .map(PeriodoMatricula::getAno)
+                .orElseThrow(() -> new RegraNegocioException(MENSAGEM_ENCERRADO));
     }
 
     @Transactional(readOnly = true)
@@ -81,6 +90,24 @@ public class PeriodoMatriculaService {
         auditoriaService.registrar(ModuloSistema.PRE_CADASTRO, "periodo_matricula", (long) ano,
                 antes == null ? AcaoSistema.CRIAR : AcaoSistema.EDITAR, antes, datas(periodo),
                 "Período de matrícula " + ano);
+        return PeriodoMatriculaDTO.de(periodo, hoje);
+    }
+
+    /** "Encerrar agora": o link para de receber inscrições hoje mesmo, sem esperar a data de fim. */
+    public PeriodoMatriculaDTO encerrar(int ano) {
+        LocalDate hoje = LocalDate.now();
+        PeriodoMatricula periodo = repository.findById(ano)
+                .orElseThrow(() -> new RegraNegocioException("Não há período de matrícula de " + ano + "."));
+        if (!periodo.abertoEm(hoje)) {
+            throw new RegraNegocioException("As inscrições de " + ano + " não estão abertas.");
+        }
+        Map<String, Object> antes = datas(periodo);
+        periodo.encerrarEm(hoje);
+        periodo.setAlteradoPor(usuarioAutenticadoService.getUsuarioAtual());
+        repository.save(periodo);
+
+        auditoriaService.registrar(ModuloSistema.PRE_CADASTRO, "periodo_matricula", (long) ano,
+                AcaoSistema.EDITAR, antes, datas(periodo), "Inscrições de " + ano + " encerradas");
         return PeriodoMatriculaDTO.de(periodo, hoje);
     }
 
