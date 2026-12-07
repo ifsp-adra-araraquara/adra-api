@@ -24,6 +24,9 @@ import adra.ifsp.edu.br.api.domain.enums.Sexo;
 import adra.ifsp.edu.br.api.domain.model.Assistido;
 import adra.ifsp.edu.br.api.domain.repository.AssistidoRepository;
 import adra.ifsp.edu.br.api.domain.repository.PreCadastroRepository;
+import adra.ifsp.edu.br.api.domain.repository.TurmaRepository;
+import adra.ifsp.edu.br.api.domain.model.Turma;
+import adra.ifsp.edu.br.api.domain.enums.Turno;
 import adra.ifsp.edu.br.api.domain.model.Responsavel;
 import adra.ifsp.edu.br.api.domain.repository.ResponsavelRepository;
 import adra.ifsp.edu.br.api.exception.RegraNegocioException;
@@ -85,6 +88,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -123,6 +127,14 @@ class PreCadastroIT {
     private static final String CPF_CRIANCA_MAIS_NOVA = "99999539998";
     private static final String CPF_CRIANCA_VISTA = "31415926590";
     private static final String CPF_CRIANCA_PRINCIPAL_SEM_CPF = "73421965099";
+    private static final String CPF_CRIANCA_CORRIGIDA = "21225441048";
+    private static final String CPF_MAE_CORRIGIDA = "19952883064";
+    private static final String CPF_CRIANCA_DIGITADO_ERRADO = "36623336940";
+    private static final String CPF_CRIANCA_JA_ATENDIDA_CORRECAO = "97746249477";
+    private static final String CPF_RESPONSAVEL_CORRECAO = "40191921033";
+    private static final String CPF_CRIANCA_FICHA_SEM_CPF = "35180661293";
+    private static final String CPF_RESPONSAVEL_FICHA_SEM_CPF = "18720575602";
+    private static final String CPF_CRIANCA_APROVADA_GRUPO = "92109498382";
 
     @Autowired private MockMvc mvc;
     @Autowired private JsonMapper jsonMapper;
@@ -133,6 +145,7 @@ class PreCadastroIT {
     @MockitoSpyBean private PreCadastroRepository preCadastroRepository;
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private DataSource dataSource;
+    @Autowired private TurmaRepository turmaRepository;
 
     @MockitoBean private ArmazenamentoArquivos storage;
     @MockitoBean private UsuarioAutenticadoService usuarioAutenticadoService;
@@ -561,6 +574,168 @@ class PreCadastroIT {
         when(usuarioAutenticadoService.temPerfil(ASSISTENTE_SOCIAL)).thenReturn(true);
         mvc.perform(get("/api/pre-cadastro/" + id).with(comPerfil(ASSISTENTE_SOCIAL))).andExpect(status().isOk());
         assertThat(vistaNaLista(id)).isTrue();
+    }
+
+    @Test
+    @DisplayName("Correcao da inscricao fica gravada: lista, rascunho do cadastro e auditoria; depois de aprovada, nao corrige")
+    void corrigirDadosDaInscricao() throws Exception {
+        Long id = enviarPublico(requisicao(CPF_CRIANCA_CORRIGIDA, dados(CPF_MAE)));
+        String correcao = """
+                {"nomeCompleto": "Criança Corrigida da Silva", "dataNascimento": "2016-05-12",
+                 "cpf": "%s", "sexo": "FEMININO", "email": "",
+                 "mae": {"nomeCompleto": "Maria Corrigida", "cpf": "%s", "dataNascimento": "1990-01-20",
+                         "telefone": "16990001111"},
+                 "pai": {"nomeCompleto": "Pai Teste", "cpf": "", "telefone": "1633334444"},
+                 "enderecoFamilia": {"logradouro": "Rua das Rosas", "numero": "200", "bairro": "Centro",
+                                     "pontoReferencia": ""},
+                 "contatoEmergencia": {"nome": "Tia Teste", "telefone": "16998765432"}}
+                """.formatted(CPF_CRIANCA_CORRIGIDA, CPF_MAE_CORRIGIDA);
+
+        mvc.perform(put("/api/pre-cadastro/" + id + "/dados").with(comPerfil(ASSISTENTE_SOCIAL))
+                        .contentType(MediaType.APPLICATION_JSON).content(correcao))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nomeCompleto").value("Criança Corrigida da Silva"))
+                .andExpect(jsonPath("$.dataNascimento").value("2016-05-12"))
+                .andExpect(jsonPath("$.email").doesNotExist())
+                .andExpect(jsonPath("$.responsavelNome").value("Maria Corrigida"))
+                .andExpect(jsonPath("$.responsavelTelefone").value("16990001111"))
+                .andExpect(jsonPath("$.dados.mae.cpf").value(CPF_MAE_CORRIGIDA))
+                .andExpect(jsonPath("$.dados.mae.renda").value(1500.0))
+                .andExpect(jsonPath("$.dados.mae.escolaridade").value("MEDIO_COMPLETO"))
+                .andExpect(jsonPath("$.dados.enderecoFamilia.logradouro").value("Rua das Rosas"))
+                .andExpect(jsonPath("$.dados.saude.descricao").value("Asma leve"));
+
+        mvc.perform(get("/api/pre-cadastro").param("status", "PENDENTE").with(comPerfil(ASSISTENTE_SOCIAL)))
+                .andExpect(jsonPath("$[?(@.preCadastroId == " + id + ")].nomeCompleto").value("Criança Corrigida da Silva"))
+                .andExpect(jsonPath("$[?(@.preCadastroId == " + id + ")].responsavelNome").value("Maria Corrigida"));
+        mvc.perform(get("/api/pre-cadastro/" + id + "/rascunho-assistido").with(comPerfil(ASSISTENTE_SOCIAL)))
+                .andExpect(jsonPath("$.nomeCompleto").value("Criança Corrigida da Silva"))
+                .andExpect(jsonPath("$.endereco.logradouro").value("Rua das Rosas"));
+
+        assertThat(jdbcTemplate.queryForList("""
+                select valor_anterior->>'nomeCompleto' as antes, valor_novo->>'dadosCorrigidos' as dados
+                from adra.log_auditoria where entidade_afetada = 'pre_cadastro' and entidade_id = ?
+                  and observacao = 'Dados da inscrição corrigidos na avaliação'
+                """, id))
+                .singleElement()
+                .satisfies(linha -> {
+                    assertThat(linha.get("antes")).isEqualTo("Crianca " + CPF_CRIANCA_CORRIGIDA);
+                    assertThat((String) linha.get("dados")).contains("Nome do atendido", "Data de nascimento",
+                            "E-mail", "Mãe", "Endereço da família").doesNotContain("Pai", "Contato");
+                });
+
+        // Mesma correção de novo: nada muda, nada vai para a auditoria.
+        mvc.perform(put("/api/pre-cadastro/" + id + "/dados").with(comPerfil(COORDENADOR))
+                        .contentType(MediaType.APPLICATION_JSON).content(correcao))
+                .andExpect(status().isOk());
+        assertThat(jdbcTemplate.queryForObject("""
+                select count(*) from adra.log_auditoria where entidade_afetada = 'pre_cadastro' and entidade_id = ?
+                  and observacao = 'Dados da inscrição corrigidos na avaliação'
+                """, Integer.class, id)).isEqualTo(1);
+
+        mvc.perform(put("/api/pre-cadastro/" + id + "/dados").with(comPerfil(EDUCADOR_SOCIAL))
+                        .contentType(MediaType.APPLICATION_JSON).content(correcao))
+                .andExpect(status().isForbidden());
+
+        String rascunho = mvc.perform(get("/api/pre-cadastro/" + id + "/rascunho-assistido").with(comPerfil(ASSISTENTE_SOCIAL)))
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(post("/api/pre-cadastro/" + id + "/aprovar").with(comPerfil(ASSISTENTE_SOCIAL))
+                        .contentType(MediaType.APPLICATION_JSON).content(rascunho))
+                .andExpect(status().isOk());
+        mvc.perform(put("/api/pre-cadastro/" + id + "/dados").with(comPerfil(ASSISTENTE_SOCIAL))
+                        .contentType(MediaType.APPLICATION_JSON).content(correcao))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    @DisplayName("Correcao do CPF para o de um atendido transforma a inscricao em rematricula; CPF obrigatorio e valido")
+    void corrigirCpfViraRematricula() throws Exception {
+        Long existenteId = assistidoService.cadastrar(assistido("Crianca Ja Atendida Correcao",
+                CPF_CRIANCA_JA_ATENDIDA_CORRECAO, CPF_RESPONSAVEL_CORRECAO)).assistidoId();
+        Long id = enviarPublico(requisicao(CPF_CRIANCA_DIGITADO_ERRADO, dados(CPF_MAE)));
+
+        mvc.perform(put("/api/pre-cadastro/" + id + "/dados").with(comPerfil(ASSISTENTE_SOCIAL))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(correcaoDoNome("Crianca Ja Atendida Correcao", "")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.mensagem").value("Informe o CPF do atendido."));
+        mvc.perform(put("/api/pre-cadastro/" + id + "/dados").with(comPerfil(ASSISTENTE_SOCIAL))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(correcaoDoNome("Crianca Ja Atendida Correcao", "12345678900")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put("/api/pre-cadastro/" + id + "/dados").with(comPerfil(ASSISTENTE_SOCIAL))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(correcaoDoNome("Crianca Ja Atendida Correcao", CPF_CRIANCA_JA_ATENDIDA_CORRECAO)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assistidoExistenteId").value(existenteId))
+                .andExpect(jsonPath("$.cpf").value(CPF_CRIANCA_JA_ATENDIDA_CORRECAO));
+    }
+
+    @Test
+    @DisplayName("E a mesma pessoa: a ficha antiga sem CPF recebe o CPF da inscricao e vira rematricula")
+    void vincularFichaSemCpf() throws Exception {
+        String nome = "Crianca " + CPF_CRIANCA_FICHA_SEM_CPF;
+        Long fichaId = assistidoService.cadastrar(assistido(nome, null, CPF_RESPONSAVEL_FICHA_SEM_CPF)).assistidoId();
+        jdbcTemplate.update("update adra.assistido set data_nascimento = '2016-04-12' where assistido_id = ?", fichaId);
+        Long id = enviarPublico(requisicao(CPF_CRIANCA_FICHA_SEM_CPF, dados(CPF_MAE)));
+
+        mvc.perform(get("/api/pre-cadastro/" + id).with(comPerfil(ASSISTENTE_SOCIAL)))
+                .andExpect(jsonPath("$.assistidoExistenteId").doesNotExist())
+                .andExpect(jsonPath("$.possivelMesmoAtendido.assistidoId").value(fichaId))
+                .andExpect(jsonPath("$.possivelMesmoAtendido.fichaSemCpf").value(true));
+
+        mvc.perform(post("/api/pre-cadastro/" + id + "/vincular-ficha").with(comPerfil(OFICINEIRO))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"assistidoId\": " + fichaId + "}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/pre-cadastro/" + id + "/vincular-ficha").with(comPerfil(ASSISTENTE_SOCIAL))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"assistidoId\": " + (fichaId + 999) + "}"))
+                .andExpect(status().isConflict());
+        mvc.perform(post("/api/pre-cadastro/" + id + "/vincular-ficha").with(comPerfil(ASSISTENTE_SOCIAL))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"assistidoId\": " + fichaId + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assistidoExistenteId").value(fichaId))
+                .andExpect(jsonPath("$.possivelMesmoAtendido").doesNotExist());
+
+        assertThat(assistidoRepository.findById(fichaId)).get()
+                .extracting(Assistido::getCpf).isEqualTo(CPF_CRIANCA_FICHA_SEM_CPF);
+        mvc.perform(post("/api/pre-cadastro/" + id + "/vincular-ficha").with(comPerfil(ASSISTENTE_SOCIAL))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"assistidoId\": " + fichaId + "}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    @DisplayName("Lista de aprovados traz o grupo do atendido")
+    void aprovadosComGrupo() throws Exception {
+        Long id = enviarPublico(requisicao(CPF_CRIANCA_APROVADA_GRUPO, dados(CPF_MAE)));
+        String rascunho = mvc.perform(get("/api/pre-cadastro/" + id + "/rascunho-assistido").with(comPerfil(ASSISTENTE_SOCIAL)))
+                .andReturn().getResponse().getContentAsString();
+        String aprovado = mvc.perform(post("/api/pre-cadastro/" + id + "/aprovar").with(comPerfil(ASSISTENTE_SOCIAL))
+                        .contentType(MediaType.APPLICATION_JSON).content(rascunho))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Long assistidoId = ((Number) JsonPath.read(aprovado, "$.assistidoId")).longValue();
+        String registro = "$[?(@.preCadastroId == " + id + ")]";
+
+        String semGrupo = mvc.perform(get("/api/pre-cadastro").param("status", "CONVERTIDO").with(comPerfil(COORDENADOR)))
+                .andReturn().getResponse().getContentAsString();
+        List<Object> grupos = JsonPath.read(semGrupo, registro + ".nomeTurma");
+        assertThat(grupos).containsExactly((Object) null);
+
+        Turma turma = new Turma();
+        turma.setNomeTurma("Grupo Aprovados Impressao");
+        turma.setTurno(Turno.TARDE);
+        turma.setCapacidade(20);
+        Long turmaId = turmaRepository.save(turma).getTurmaId();
+        jdbcTemplate.update("update adra.assistido set turma_id = ? where assistido_id = ?", turmaId, assistidoId);
+
+        mvc.perform(get("/api/pre-cadastro").param("status", "CONVERTIDO").with(comPerfil(COORDENADOR)))
+                .andExpect(jsonPath(registro + ".nomeTurma").value("Grupo Aprovados Impressao"));
+    }
+
+    private static String correcaoDoNome(String nome, String cpf) {
+        return """
+                {"nomeCompleto": "%s", "dataNascimento": "2016-04-12", "cpf": "%s", "sexo": "FEMININO"}
+                """.formatted(nome, cpf);
     }
 
     private boolean vistaNaLista(Long id) throws Exception {

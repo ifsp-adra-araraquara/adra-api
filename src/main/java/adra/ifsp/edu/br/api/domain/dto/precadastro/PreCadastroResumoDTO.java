@@ -28,10 +28,12 @@ public record PreCadastroResumoDTO(
         Boolean possuiProblemaSaude,
         Set<ProgramaTransferencia> programasTransferencia,
         boolean vistoAssistenteSocial,
-        Integer anoReferencia
+        Integer anoReferencia,
+        /** Aprovados: grupo atual do atendido (null se ainda sem grupo ou não aprovado). */
+        String nomeTurma
 ) {
     public static PreCadastroResumoDTO de(PreCadastro p, boolean cpfJaCadastrado, List<String> anexosFaltando,
-                                          LocalDate hoje) {
+                                          LocalDate hoje, String nomeTurma) {
         return new PreCadastroResumoDTO(
                 p.getPreCadastroId(),
                 p.getNomeCompleto(),
@@ -48,7 +50,8 @@ public record PreCadastroResumoDTO(
                 p.getDados().saude() != null ? p.getDados().saude().possuiProblema() : null,
                 programasRecebidos(p.getDados()),
                 p.isVistoAssistenteSocial(),
-                p.getAnoReferencia());
+                p.getAnoReferencia(),
+                nomeTurma);
     }
 
     private static Set<ProgramaTransferencia> programasRecebidos(PreCadastroDadosDTO dados) {

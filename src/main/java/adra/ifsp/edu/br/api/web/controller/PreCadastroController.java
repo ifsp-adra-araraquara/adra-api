@@ -6,6 +6,8 @@ import adra.ifsp.edu.br.api.domain.dto.matricula.ComparacaoRematriculaDTO;
 import adra.ifsp.edu.br.api.domain.dto.matricula.InscricaoAbertaDTO;
 import adra.ifsp.edu.br.api.domain.dto.matricula.RematricularRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.precadastro.AnexosPreCadastro;
+import adra.ifsp.edu.br.api.domain.dto.precadastro.CorrecaoPreCadastroRequestDTO;
+import adra.ifsp.edu.br.api.domain.dto.precadastro.VincularFichaRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.precadastro.MoverAnoPreCadastroRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.precadastro.ObservacaoPreCadastroRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.precadastro.PreCadastroRequestDTO;
@@ -139,6 +141,24 @@ public class PreCadastroController {
             @Valid @RequestBody MoverAnoPreCadastroRequestDTO dto
     ) {
         return ResponseEntity.ok(service.moverParaAno(preCadastroId, dto.ano()));
+    }
+
+    @PreAuthorize("hasAnyRole('COORDENADOR', 'ASSISTENTE_SOCIAL')")
+    @PutMapping("/{preCadastroId}/dados")
+    public ResponseEntity<PreCadastroResponseDTO> corrigir(
+            @PathVariable Long preCadastroId,
+            @Valid @RequestBody CorrecaoPreCadastroRequestDTO dto
+    ) {
+        return ResponseEntity.ok(service.corrigir(preCadastroId, dto));
+    }
+
+    @PreAuthorize("hasAnyRole('COORDENADOR', 'ASSISTENTE_SOCIAL')")
+    @PostMapping("/{preCadastroId}/vincular-ficha")
+    public ResponseEntity<PreCadastroResponseDTO> vincularFicha(
+            @PathVariable Long preCadastroId,
+            @Valid @RequestBody VincularFichaRequestDTO dto
+    ) {
+        return ResponseEntity.ok(service.vincularFichaSemCpf(preCadastroId, dto.assistidoId()));
     }
 
     @PreAuthorize("hasAnyRole('COORDENADOR', 'ASSISTENTE_SOCIAL')")

@@ -7,6 +7,7 @@ import adra.ifsp.edu.br.api.domain.dto.arquivo.UrlArquivoDTO;
 import adra.ifsp.edu.br.api.domain.dto.assistido.AssistidoRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.assistido.AssistidoResponseDTO;
 import adra.ifsp.edu.br.api.domain.dto.precadastro.AnexosPreCadastro;
+import adra.ifsp.edu.br.api.domain.dto.precadastro.CorrecaoPreCadastroRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.precadastro.ObservacaoPreCadastroRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.precadastro.PreCadastroDadosDTO;
 import adra.ifsp.edu.br.api.domain.dto.precadastro.PreCadastroDadosDTO.Mae;
@@ -53,6 +54,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -263,12 +265,28 @@ public class PreCadastroService {
                 ? new HashSet<>(assistidoRepository.findCpfsCadastrados(cpfs))
                 : Set.of();
         Map<Long, Set<CategoriaArquivo>> anexos = categoriasEnviadas(registros);
+        Map<Long, String> grupos = gruposDosAprovados(registros);
         LocalDate hoje = LocalDate.now();
         return registros.stream()
                 .map(p -> PreCadastroResumoDTO.de(p,
                         p.getCpf() != null && cadastrados.contains(p.getCpf()),
-                        faltandoSeNaoAprovado(p, anexos.getOrDefault(p.getPreCadastroId(), Set.of())), hoje))
+                        faltandoSeNaoAprovado(p, anexos.getOrDefault(p.getPreCadastroId(), Set.of())), hoje,
+                        p.getAssistidoId() != null ? grupos.get(p.getAssistidoId()) : null))
                 .toList();
+    }
+
+    /** Grupo atual de cada atendido aprovado (para a lista e a impressão), numa consulta só. */
+    private Map<Long, String> gruposDosAprovados(List<PreCadastro> registros) {
+        List<Long> ids = registros.stream()
+                .filter(p -> p.getStatus() == StatusPreCadastro.CONVERTIDO && p.getAssistidoId() != null)
+                .map(PreCadastro::getAssistidoId)
+                .toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return assistidoRepository.gruposDosAtendidos(ids).stream()
+                .collect(Collectors.toMap(AssistidoRepository.GrupoDoAtendido::getAssistidoId,
+                        AssistidoRepository.GrupoDoAtendido::getNomeTurma, (a, b) -> a));
     }
 
     /** Categorias de anexo de cada pré-cadastro, numa consulta só. */
@@ -436,6 +454,56 @@ public class PreCadastroService {
 
         auditoriaService.registrar(ModuloSistema.PRE_CADASTRO, "pre_cadastro", preCadastroId, AcaoSistema.EDITAR,
                 Map.of("status", "PENDENTE"), Map.of("status", "LISTA_ESPERA"), "Pré-cadastro colocado na lista de espera");
+        return buscarDetalhe(preCadastroId);
+    }
+
+    /**
+     * A equipe corrige a inscrição durante a avaliação (nome escrito errado, CPF trocado...). A correção
+     * fica gravada: aparece na lista, na impressão, no cadastro ao aprovar e na comparação da rematrícula.
+     * A auditoria guarda o nome anterior e quais dados mudaram.
+     */
+    @CacheEvict(cacheNames = CacheConfig.PAINEL, allEntries = true)
+    public PreCadastroResponseDTO corrigir(Long preCadastroId, CorrecaoPreCadastroRequestDTO dto) {
+        PreCadastro registro = buscarEmAvaliacao(preCadastroId);
+        String nomeAnterior = registro.getNomeCompleto();
+        List<String> alterados = CorrecaoDaInscricao.aplicar(registro, dto);
+        if (!alterados.isEmpty()) {
+            Map<String, Object> depois = new LinkedHashMap<>();
+            depois.put("nomeCompleto", registro.getNomeCompleto());
+            depois.put("dadosCorrigidos", alterados);
+            auditoriaService.registrar(ModuloSistema.PRE_CADASTRO, "pre_cadastro", preCadastroId, AcaoSistema.EDITAR,
+                    Map.of("nomeCompleto", nomeAnterior), depois, "Dados da inscrição corrigidos na avaliação");
+        }
+        return buscarDetalhe(preCadastroId);
+    }
+
+    /**
+     * "É a mesma pessoa": a ficha antiga, sem CPF, com o mesmo nome e nascimento da inscrição recebe
+     * o CPF dela. A inscrição passa a ser rematrícula, sem criar outra ficha.
+     */
+    @CacheEvict(cacheNames = {CacheConfig.ESTRUTURA, CacheConfig.PAINEL}, allEntries = true)
+    public PreCadastroResponseDTO vincularFichaSemCpf(Long preCadastroId, Long assistidoId) {
+        PreCadastro registro = buscarEmAvaliacao(preCadastroId);
+        String cpf = registro.getCpf();
+        if (cpf == null) {
+            throw new RegraNegocioException("A inscrição está sem CPF. Corrija os dados da inscrição primeiro.");
+        }
+        assistidoRepository.findByCpf(cpf).ifPresent(existente -> {
+            throw new RegraNegocioException("O CPF desta inscrição já está na ficha de " + existente.getNomeCompleto() + ".");
+        });
+        PossivelMesmoAtendido possivel = possivelMesmoAtendido(registro);
+        if (possivel == null || !possivel.assistidoId().equals(assistidoId) || !possivel.fichaSemCpf()) {
+            throw new RegraNegocioException(
+                    "Esta ficha não tem o mesmo nome e data de nascimento da inscrição, ou já tem CPF.");
+        }
+        Assistido assistido = assistidoRepository.findById(assistidoId)
+                .orElseThrow(() -> new EntidadeNaoEncontradaException("Atendido não encontrado: id " + assistidoId));
+        assistido.setCpf(cpf);
+        assistidoRepository.saveAndFlush(assistido);
+
+        auditoriaService.registrar(ModuloSistema.ASSISTIDOS, "assistido", assistidoId, AcaoSistema.EDITAR,
+                null, Map.of("preCadastroId", preCadastroId),
+                "CPF completado a partir da inscrição (mesma pessoa)");
         return buscarDetalhe(preCadastroId);
     }
 
