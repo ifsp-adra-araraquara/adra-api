@@ -6,7 +6,13 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import adra.ifsp.edu.br.api.config.CacheConfig;
 import adra.ifsp.edu.br.api.domain.dto.semanario.SemanarioRequestDTO;
+import adra.ifsp.edu.br.api.domain.dto.semanario.OficinaNaSemanaDTO;
+import adra.ifsp.edu.br.api.domain.dto.semanario.SemanaDoGrupoDTO;
 import adra.ifsp.edu.br.api.domain.dto.semanario.SemanarioResponseDTO;
+import adra.ifsp.edu.br.api.domain.enums.CategoriaArquivo;
+import adra.ifsp.edu.br.api.domain.model.Arquivo;
+import adra.ifsp.edu.br.api.domain.model.Oficina;
+import adra.ifsp.edu.br.api.domain.model.Turma;
 import adra.ifsp.edu.br.api.domain.enums.AcaoSistema;
 import adra.ifsp.edu.br.api.domain.enums.ModuloSistema;
 import adra.ifsp.edu.br.api.domain.model.OficinaTurma;
@@ -24,8 +30,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -98,6 +109,56 @@ public class SemanarioService {
         return PaginaDTO.de(semanarioRepository
                 .findAll(SemanarioSpecification.comFiltros(semana, turmaId, oficinaId, busca), PageRequest.of(pagina, tamanho, ordem))
                 .map(SemanarioResponseDTO::de));
+    }
+
+    /**
+     * Tela Semanários, modo "Por semana": cada grupo com as oficinas que o atendem e o semanário
+     * de cada uma (ou pendente). Entram também semanários da semana cujo vínculo foi desativado
+     * depois, para nada enviado sumir da tela.
+     */
+    @Transactional(readOnly = true)
+    public List<SemanaDoGrupoDTO> daSemana(LocalDate semana) {
+        LocalDate segunda = semana.with(DayOfWeek.MONDAY);
+        Map<String, Semanario> enviados = semanarioRepository.findBySemanaInicio(segunda).stream()
+                .collect(Collectors.toMap(s -> chave(s.getTurma(), s.getOficina()), Function.identity(), (a, b) -> a));
+        Set<Long> comMaterial = enviados.isEmpty() ? Set.of() : arquivoRepository
+                .findByEntidadeTipoAndEntidadeIdInAndCategoriaAndExcluidoEmIsNull(EntidadeArquivo.SEMANARIO,
+                        enviados.values().stream().map(Semanario::getSemanarioId).toList(), CategoriaArquivo.MATERIAL_SEMANARIO)
+                .stream().map(Arquivo::getEntidadeId).collect(Collectors.toSet());
+
+        // Grupo -> (oficina -> linha); vínculos ativos primeiro, depois os semanários "órfãos".
+        Map<Long, Turma> grupos = new LinkedHashMap<>();
+        Map<Long, Map<Long, Oficina>> oficinasPorGrupo = new LinkedHashMap<>();
+        oficinaTurmaRepository.vinculosComSemanario().forEach(v -> {
+            grupos.putIfAbsent(v.getTurma().getTurmaId(), v.getTurma());
+            oficinasPorGrupo.computeIfAbsent(v.getTurma().getTurmaId(), k -> new LinkedHashMap<>())
+                    .putIfAbsent(v.getOficina().getOficinaId(), v.getOficina());
+        });
+        enviados.values().forEach(s -> {
+            grupos.putIfAbsent(s.getTurma().getTurmaId(), s.getTurma());
+            oficinasPorGrupo.computeIfAbsent(s.getTurma().getTurmaId(), k -> new LinkedHashMap<>())
+                    .putIfAbsent(s.getOficina().getOficinaId(), s.getOficina());
+        });
+
+        return grupos.values().stream()
+                .sorted(Comparator.comparing(Turma::getNomeTurma, String.CASE_INSENSITIVE_ORDER))
+                .map(turma -> new SemanaDoGrupoDTO(turma.getTurmaId(), turma.getNomeTurma(),
+                        oficinasPorGrupo.get(turma.getTurmaId()).values().stream()
+                                .sorted(Comparator.comparing(Oficina::getNomeOficina, String.CASE_INSENSITIVE_ORDER))
+                                .map(oficina -> {
+                                    Semanario s = enviados.get(chave(turma, oficina));
+                                    return new OficinaNaSemanaDTO(oficina.getOficinaId(), oficina.getNomeOficina(),
+                                            oficina.getOficineiroResponsavel() != null
+                                                    ? oficina.getOficineiroResponsavel().getNomeCompleto() : null,
+                                            s != null ? SemanarioResponseDTO.de(s) : null,
+                                            s != null && comMaterial.contains(s.getSemanarioId()));
+                                })
+                                .toList()))
+                .toList();
+    }
+
+    private static String chave(Turma turma, Oficina oficina) {
+        return turma.getTurmaId() + ":" + oficina.getOficinaId();
     }
 
     @Transactional(readOnly = true)

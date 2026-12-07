@@ -26,6 +26,10 @@ public interface SemanarioRepository extends JpaRepository<Semanario, Long>, Jpa
 
     List<Semanario> findByOficina_OficineiroResponsavel_UsuarioIdOrderBySemanaInicioDesc(Long oficineiroId);
 
+    /** Semanários de uma semana (tela "Por semana"), já com oficina, oficineiro, grupo e autor. */
+    @EntityGraph(attributePaths = {"oficina", "oficina.oficineiroResponsavel", "turma", "enviadoPor"})
+    List<Semanario> findBySemanaInicio(LocalDate semanaInicio);
+
     /** O semanário é de uma oficina deste oficineiro? (ver AcessoTurmaService) */
     boolean existsBySemanarioIdAndOficina_OficineiroResponsavel_UsuarioId(Long semanarioId, Long oficineiroId);
 
