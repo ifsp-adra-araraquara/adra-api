@@ -507,6 +507,25 @@ public class PreCadastroService {
         return buscarDetalhe(preCadastroId);
     }
 
+    /**
+     * Reprovada por engano: volta para a lista de espera, na posição da data de envio. O motivo
+     * da reprovação fica guardado na inscrição (não aparece fora de "Reprovados").
+     */
+    @CacheEvict(cacheNames = CacheConfig.PAINEL, allEntries = true)
+    public PreCadastroResponseDTO reconsiderar(Long preCadastroId) {
+        PreCadastro registro = buscar(preCadastroId);
+        if (registro.getStatus() != StatusPreCadastro.DESCARTADO) {
+            throw new RegraNegocioException("Só uma inscrição reprovada pode ser reconsiderada.");
+        }
+        registro.setStatus(StatusPreCadastro.LISTA_ESPERA);
+        marcarRevisado(registro);
+
+        auditoriaService.registrar(ModuloSistema.PRE_CADASTRO, "pre_cadastro", preCadastroId, AcaoSistema.EDITAR,
+                Map.of("status", "DESCARTADO"), Map.of("status", "LISTA_ESPERA"),
+                "Reprovação reconsiderada: inscrição voltou para a lista de espera");
+        return buscarDetalhe(preCadastroId);
+    }
+
     public void salvarObservacao(Long preCadastroId, ObservacaoPreCadastroRequestDTO dto) {
         PreCadastro registro = buscarEmAvaliacao(preCadastroId);
         registro.setObservacao(textoOuNulo(dto.observacao()));
