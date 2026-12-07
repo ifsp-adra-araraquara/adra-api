@@ -11,6 +11,7 @@ import adra.ifsp.edu.br.api.domain.dto.turma.TurmaStatusRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.turma.VincularAlunosTurmaDTO;
 import adra.ifsp.edu.br.api.domain.dto.turma.VincularOficinasTurmaDTO;
 import adra.ifsp.edu.br.api.domain.enums.Turno;
+import adra.ifsp.edu.br.api.domain.service.AnoTrabalhoResolver;
 import adra.ifsp.edu.br.api.domain.service.TurmaService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -26,17 +27,19 @@ import java.util.List;
 public class TurmaController {
 
     private final TurmaService turmaService;
+    private final AnoTrabalhoResolver anoTrabalho;
 
     @PreAuthorize("hasAnyRole('ASSISTENTE_SOCIAL', 'COORDENADOR', 'EDUCADOR_SOCIAL')")
     @GetMapping
     public ResponseEntity<List<TurmaResponseDTO>> listar(
             @RequestParam(required = false) String nome,
             @RequestParam(required = false) String turno,
-            @RequestParam(required = false) Boolean ativo
+            @RequestParam(required = false) Boolean ativo,
+            @RequestParam(required = false) Integer ano
     ) {
         Turno turnoEnum = converterTurno(turno);
         return ResponseEntity.ok(
-                turmaService.listarComFiltros(nome, turnoEnum, ativo)
+                turmaService.listarComFiltros(nome, turnoEnum, ativo, anoTrabalho.resolver(ano))
         );
     }
 

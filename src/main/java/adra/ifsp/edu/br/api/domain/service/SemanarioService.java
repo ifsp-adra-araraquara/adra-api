@@ -105,9 +105,16 @@ public class SemanarioService {
     @Transactional(readOnly = true)
     public PaginaDTO<SemanarioResponseDTO> listar(LocalDate semana, Long turmaId, Long oficinaId, String busca,
                                                   int pagina, int tamanho) {
+        return listar(semana, turmaId, oficinaId, busca, null, pagina, tamanho);
+    }
+
+    /** {@code ano}: ano de trabalho (só as semanas daquele ano); null = todas as semanas. */
+    @Transactional(readOnly = true)
+    public PaginaDTO<SemanarioResponseDTO> listar(LocalDate semana, Long turmaId, Long oficinaId, String busca,
+                                                  Integer ano, int pagina, int tamanho) {
         Sort ordem = Sort.by(Sort.Order.desc("semanaInicio"), Sort.Order.asc("turma.nomeTurma"), Sort.Order.asc("semanarioId"));
         return PaginaDTO.de(semanarioRepository
-                .findAll(SemanarioSpecification.comFiltros(semana, turmaId, oficinaId, busca), PageRequest.of(pagina, tamanho, ordem))
+                .findAll(SemanarioSpecification.comFiltros(semana, turmaId, oficinaId, busca, ano), PageRequest.of(pagina, tamanho, ordem))
                 .map(SemanarioResponseDTO::de));
     }
 

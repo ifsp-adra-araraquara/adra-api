@@ -177,11 +177,22 @@ public class AssistidoService {
     public PaginaDTO<AssistidoResponseDTO> listarPaginado(String busca, Long turmaId, Long oficinaId, StatusGeral status,
                                                           boolean emAcompanhamento, boolean proximoAno,
                                                           int pagina, int tamanho) {
+        return listarPaginado(busca, turmaId, oficinaId, status, emAcompanhamento, proximoAno, null, pagina, tamanho);
+    }
+
+    /**
+     * {@code ano} (ano de trabalho, já validado pelo AnoTrabalhoResolver): lista os atendidos com
+     * matrícula naquele ano e o grupo daquele ano. null = como sempre (atendidos de agora).
+     */
+    @Transactional(readOnly = true)
+    public PaginaDTO<AssistidoResponseDTO> listarPaginado(String busca, Long turmaId, Long oficinaId, StatusGeral status,
+                                                          boolean emAcompanhamento, boolean proximoAno, Integer ano,
+                                                          int pagina, int tamanho) {
         tamanho = Math.min(tamanho, TAMANHO_MAXIMO_PAGINA);
         Sort porNome = Sort.by(Sort.Direction.ASC, "nomeCompleto");
 
         if (emAcompanhamento) {
-            Specification<Assistido> spec = filtro(busca, turmaId, oficinaId, StatusGeral.ATIVO, proximoAno);
+            Specification<Assistido> spec = filtro(busca, turmaId, oficinaId, StatusGeral.ATIVO, proximoAno, ano);
             List<Assistido> ativos = assistidoRepository.findAll(spec, porNome);
             Map<Long, IndicadorFrequencia> frequencias = indicadoresService.frequencias(ativos);
             List<Assistido> filtrados = ativos.stream()
@@ -192,7 +203,7 @@ public class AssistidoService {
             int fim = Math.min(inicio + tamanho, filtrados.size());
             List<Assistido> fatia = filtrados.subList(inicio, fim);
             return new PaginaDTO<>(
-                    paraLinhas(fatia, frequencias, turmaId),
+                    paraLinhas(fatia, frequencias, turmaId, ano),
                     pagina,
                     tamanho,
                     filtrados.size(),
@@ -200,40 +211,57 @@ public class AssistidoService {
             );
         }
 
-        Specification<Assistido> spec = filtro(busca, turmaId, oficinaId, status, proximoAno);
+        Specification<Assistido> spec = filtro(busca, turmaId, oficinaId, status, proximoAno, ano);
         Page<Assistido> page = assistidoRepository.findAll(spec, PageRequest.of(pagina, tamanho, porNome));
-        List<AssistidoResponseDTO> linhas = paraLinhas(page.getContent(), indicadoresService.frequencias(page.getContent()), turmaId);
+        List<AssistidoResponseDTO> linhas = paraLinhas(page.getContent(), indicadoresService.frequencias(page.getContent()), turmaId, ano);
         return new PaginaDTO<>(linhas, page.getNumber(), page.getSize(), page.getTotalElements(), page.getTotalPages());
     }
 
     /** Totais das abas (Todos / Ativos / Inativos / Em acompanhamento) para o recorte de busca, turma e oficina. */
     @Transactional(readOnly = true)
     public AssistidoContagemDTO contar(String busca, Long turmaId, Long oficinaId) {
-        long todos = assistidoRepository.count(filtro(busca, turmaId, oficinaId, null, false));
-        List<Assistido> ativos = assistidoRepository.findAll(filtro(busca, turmaId, oficinaId, StatusGeral.ATIVO, false));
+        return contar(busca, turmaId, oficinaId, null);
+    }
+
+    /** {@code ano}: totais das abas no ano de trabalho (sem aba "Próximo ano": é só trocar o ano). */
+    @Transactional(readOnly = true)
+    public AssistidoContagemDTO contar(String busca, Long turmaId, Long oficinaId, Integer ano) {
+        long todos = assistidoRepository.count(filtro(busca, turmaId, oficinaId, null, false, ano));
+        List<Assistido> ativos = assistidoRepository.findAll(filtro(busca, turmaId, oficinaId, StatusGeral.ATIVO, false, ano));
         long emAcompanhamento = indicadoresService.frequencias(ativos).values().stream()
                 .filter(IndicadorFrequencia::emAcompanhamento)
                 .count();
-        long inativos = assistidoRepository.count(filtro(busca, turmaId, oficinaId, StatusGeral.INATIVO, false));
-        long proximoAno = assistidoRepository.count(filtro(busca, turmaId, oficinaId, StatusGeral.ATIVO, true));
+        long inativos = assistidoRepository.count(filtro(busca, turmaId, oficinaId, StatusGeral.INATIVO, false, ano));
+        if (ano != null) {
+            return new AssistidoContagemDTO(todos, ativos.size(), inativos, emAcompanhamento, 0, null);
+        }
+        long proximoAno = assistidoRepository.count(filtro(busca, turmaId, oficinaId, StatusGeral.ATIVO, true, null));
         return new AssistidoContagemDTO(todos, ativos.size(), inativos, emAcompanhamento, proximoAno,
                 proximoAno > 0 ? LocalDate.now().getYear() + 1 : null);
     }
 
-    private static Specification<Assistido> filtro(String busca, Long turmaId, Long oficinaId, StatusGeral status,
-                                                    boolean proximoAno) {
-        return AssistidoSpecification.comFiltros(busca, turmaId, oficinaId, status)
-                .and(AssistidoSpecification.doProximoAno(proximoAno, LocalDate.now()));
+    private Specification<Assistido> filtro(String busca, Long turmaId, Long oficinaId, StatusGeral status,
+                                            boolean proximoAno, Integer ano) {
+        if (ano == null) {
+            return AssistidoSpecification.comFiltros(busca, turmaId, oficinaId, status)
+                    .and(AssistidoSpecification.doProximoAno(proximoAno, LocalDate.now()));
+        }
+        // Ano de trabalho: matrícula do ano (status da matrícula) e grupo do ano.
+        Specification<Assistido> spec = AssistidoSpecification.comFiltros(busca, null, oficinaId, null)
+                .and(AssistidoSpecification.doAno(ano, matriculaService.anoCorrente(), status));
+        return turmaId == null ? spec : spec.and(AssistidoSpecification.noGrupoNoAno(turmaId, ano));
     }
 
     private List<AssistidoResponseDTO> paraLinhas(List<Assistido> assistidos, Map<Long, IndicadorFrequencia> frequencias,
-                                                  Long turmaId) {
+                                                  Long turmaId, Integer ano) {
         Map<Long, AssistidoResponsavel> responsaveis = indicadoresService.responsaveisPrincipais(assistidos);
 
-        // Filtro por turma: vínculo mais recente de cada assistido nessa turma (entrada/saída).
+        // Filtro por turma: vínculo mais recente de cada assistido nessa turma (entrada/saída);
+        // com ano de trabalho, só os vínculos daquele ano.
         Map<Long, TurmaAlunos> periodoNaTurma = new java.util.HashMap<>();
         if (turmaId != null && !assistidos.isEmpty()) {
             for (TurmaAlunos v : turmaAlunosRepository.findByTurma_TurmaIdAndAssistidoIn(turmaId, assistidos)) {
+                if (ano != null && !doAno(v, ano)) continue;
                 periodoNaTurma.merge(v.getAssistido().getAssistidoId(), v, BinaryOperator.maxBy(
                         Comparator.comparing(TurmaAlunos::getDataEntrada).thenComparing(TurmaAlunos::getTurmaAlunoId)));
             }
@@ -438,6 +466,14 @@ public class AssistidoService {
         if (totalPrincipais > 1) {
             throw new RegraNegocioException("Apenas um responsavel pode ser marcado como responsavel principal");
         }
+    }
+
+    /** O vínculo é do ano: da matrícula daquele ano (ou sem matrícula) e cruza o ano. */
+    private static boolean doAno(TurmaAlunos v, int ano) {
+        boolean daMatricula = v.getMatricula() == null || v.getMatricula().getAno() == ano;
+        boolean cruzaOAno = !v.getDataEntrada().isAfter(LocalDate.of(ano, 12, 31))
+                && (v.getDataSaida() == null || !v.getDataSaida().isBefore(LocalDate.of(ano, 1, 1)));
+        return daMatricula && cruzaOAno;
     }
 
     private boolean usuarioAtualTemPapel(String papel) {
