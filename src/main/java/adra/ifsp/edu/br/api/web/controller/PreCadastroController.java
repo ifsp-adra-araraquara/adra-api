@@ -6,6 +6,9 @@ import adra.ifsp.edu.br.api.domain.dto.matricula.ComparacaoRematriculaDTO;
 import adra.ifsp.edu.br.api.domain.dto.matricula.InscricaoAbertaDTO;
 import adra.ifsp.edu.br.api.domain.dto.matricula.RematricularRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.precadastro.AnexosPreCadastro;
+import adra.ifsp.edu.br.api.domain.dto.precadastro.CorrecaoPreCadastroRequestDTO;
+import adra.ifsp.edu.br.api.domain.dto.precadastro.DesfazerAprovacaoPreviaDTO;
+import adra.ifsp.edu.br.api.domain.dto.precadastro.VincularFichaRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.precadastro.MoverAnoPreCadastroRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.precadastro.ObservacaoPreCadastroRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.precadastro.PreCadastroRequestDTO;
@@ -13,6 +16,7 @@ import adra.ifsp.edu.br.api.domain.dto.precadastro.PreCadastroResponseDTO;
 import adra.ifsp.edu.br.api.domain.dto.precadastro.PreCadastroResumoDTO;
 import adra.ifsp.edu.br.api.domain.dto.precadastro.ReprovarPreCadastroRequestDTO;
 import adra.ifsp.edu.br.api.domain.enums.StatusPreCadastro;
+import adra.ifsp.edu.br.api.domain.service.DesfazerAprovacaoService;
 import adra.ifsp.edu.br.api.domain.service.PeriodoMatriculaService;
 import adra.ifsp.edu.br.api.domain.service.PreCadastroService;
 import adra.ifsp.edu.br.api.domain.service.RematriculaService;
@@ -42,6 +46,7 @@ public class PreCadastroController {
     private final PreCadastroService service;
     private final RematriculaService rematriculaService;
     private final PeriodoMatriculaService periodoMatriculaService;
+    private final DesfazerAprovacaoService desfazerAprovacaoService;
 
     /** Multipart: "dados" (JSON) + comprovante de endereço + foto e documentos opcionais. */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -139,6 +144,43 @@ public class PreCadastroController {
             @Valid @RequestBody MoverAnoPreCadastroRequestDTO dto
     ) {
         return ResponseEntity.ok(service.moverParaAno(preCadastroId, dto.ano()));
+    }
+
+    @PreAuthorize("hasAnyRole('COORDENADOR', 'ASSISTENTE_SOCIAL')")
+    @PutMapping("/{preCadastroId}/dados")
+    public ResponseEntity<PreCadastroResponseDTO> corrigir(
+            @PathVariable Long preCadastroId,
+            @Valid @RequestBody CorrecaoPreCadastroRequestDTO dto
+    ) {
+        return ResponseEntity.ok(service.corrigir(preCadastroId, dto));
+    }
+
+    @PreAuthorize("hasAnyRole('COORDENADOR', 'ASSISTENTE_SOCIAL')")
+    @PostMapping("/{preCadastroId}/vincular-ficha")
+    public ResponseEntity<PreCadastroResponseDTO> vincularFicha(
+            @PathVariable Long preCadastroId,
+            @Valid @RequestBody VincularFichaRequestDTO dto
+    ) {
+        return ResponseEntity.ok(service.vincularFichaSemCpf(preCadastroId, dto.assistidoId()));
+    }
+
+    /** Aprovação por engano: a prévia diz se dá para desfazer e o que sai junto. Só o Coordenador. */
+    @PreAuthorize("hasRole('COORDENADOR')")
+    @GetMapping("/{preCadastroId}/desfazer-aprovacao")
+    public ResponseEntity<DesfazerAprovacaoPreviaDTO> previaDesfazerAprovacao(@PathVariable Long preCadastroId) {
+        return ResponseEntity.ok(desfazerAprovacaoService.previa(preCadastroId));
+    }
+
+    @PreAuthorize("hasRole('COORDENADOR')")
+    @PostMapping("/{preCadastroId}/desfazer-aprovacao")
+    public ResponseEntity<PreCadastroResponseDTO> desfazerAprovacao(@PathVariable Long preCadastroId) {
+        return ResponseEntity.ok(desfazerAprovacaoService.desfazer(preCadastroId));
+    }
+
+    @PreAuthorize("hasAnyRole('COORDENADOR', 'ASSISTENTE_SOCIAL')")
+    @PostMapping("/{preCadastroId}/reconsiderar")
+    public ResponseEntity<PreCadastroResponseDTO> reconsiderar(@PathVariable Long preCadastroId) {
+        return ResponseEntity.ok(service.reconsiderar(preCadastroId));
     }
 
     @PreAuthorize("hasAnyRole('COORDENADOR', 'ASSISTENTE_SOCIAL')")

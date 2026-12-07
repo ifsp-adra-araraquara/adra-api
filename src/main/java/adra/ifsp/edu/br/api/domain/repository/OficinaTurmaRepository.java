@@ -2,6 +2,7 @@ package adra.ifsp.edu.br.api.domain.repository;
 
 import adra.ifsp.edu.br.api.domain.model.OficinaTurma;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 import java.util.Collection;
 import java.util.List;
@@ -25,4 +26,12 @@ public interface OficinaTurmaRepository extends JpaRepository<OficinaTurma, Long
 
     /** O oficineiro tem alguma oficina que atende este grupo? (ver AcessoTurmaService) */
     boolean existsByTurma_TurmaIdAndOficina_OficineiroResponsavel_UsuarioIdAndAtivoTrue(Long turmaId, Long oficineiroId);
+
+    /** Vínculos que devem ter semanário (mesmo critério de SemanarioRepository.pendentesDaSemana). */
+    @Query("""
+            SELECT ot FROM OficinaTurma ot
+            JOIN FETCH ot.oficina o JOIN FETCH ot.turma t JOIN FETCH o.oficineiroResponsavel
+            WHERE ot.ativo = true AND o.ativo = true AND t.ativo = true
+            """)
+    List<OficinaTurma> vinculosComSemanario();
 }

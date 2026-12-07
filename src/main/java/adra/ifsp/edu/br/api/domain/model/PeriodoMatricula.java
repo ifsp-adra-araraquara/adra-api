@@ -6,6 +6,8 @@ import java.time.OffsetDateTime;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import adra.ifsp.edu.br.api.domain.enums.SituacaoPeriodoMatricula;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -54,6 +56,25 @@ public class PeriodoMatricula {
     }
 
     public boolean abertoEm(LocalDate dia) {
-        return !dia.isBefore(inicio) && (fim == null || !dia.isAfter(fim));
+        return situacaoEm(dia) == SituacaoPeriodoMatricula.ABERTO;
+    }
+
+    public SituacaoPeriodoMatricula situacaoEm(LocalDate dia) {
+        if (dia.isBefore(inicio)) {
+            return SituacaoPeriodoMatricula.AGENDADO;
+        }
+        return fim == null || !dia.isAfter(fim) ? SituacaoPeriodoMatricula.ABERTO : SituacaoPeriodoMatricula.ENCERRADO;
+    }
+
+    /**
+     * Fecha as inscrições a partir de hoje: o último dia passa a ser ontem. Aberto hoje mesmo,
+     * o início também volta para ontem (o período fica de um dia só, já passado).
+     */
+    public void encerrarEm(LocalDate hoje) {
+        LocalDate ontem = hoje.minusDays(1);
+        if (inicio.isAfter(ontem)) {
+            inicio = ontem;
+        }
+        fim = ontem;
     }
 }

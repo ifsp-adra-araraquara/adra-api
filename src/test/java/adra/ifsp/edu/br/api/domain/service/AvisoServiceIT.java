@@ -72,6 +72,8 @@ class AvisoServiceIT {
     @Autowired private TurmaRepository turmaRepository;
     @Autowired private OficinaTurmaRepository oficinaTurmaRepository;
     @Autowired private SemanarioRepository semanarioRepository;
+    @Autowired private SemanarioService semanarioService;
+    @Autowired private adra.ifsp.edu.br.api.domain.repository.ArquivoRepository arquivoRepository;
     @Autowired private DataSource dataSource;
 
     private static final LocalDate HOJE = LocalDate.now();
@@ -201,6 +203,78 @@ class AvisoServiceIT {
         assertThat(avisoService.semanariosPendentes(quarta)).isEmpty();
         // A semana seguinte começa sem nada enviado.
         assertThat(avisoService.semanariosPendentes(quarta.plusWeeks(1))).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Semanários da semana por grupo: enviado (com PDF), pendente e vínculo desativado depois do envio")
+    void semanariosDaSemanaPorGrupo() {
+        Oficina futebol = new Oficina();
+        futebol.setNomeOficina("Futebol Semana");
+        futebol.setOficineiroResponsavel(oficineiro);
+        futebol = oficinaRepository.save(futebol);
+        Oficina xadrez = new Oficina();
+        xadrez.setNomeOficina("Xadrez Semana");
+        xadrez.setOficineiroResponsavel(oficineiro);
+        xadrez = oficinaRepository.save(xadrez);
+        Turma grupoA = grupo("Semana Grupo A");
+        Turma grupoB = grupo("Semana Grupo B");
+        oficinaTurmaRepository.save(new OficinaTurma(futebol, grupoA));
+        oficinaTurmaRepository.save(new OficinaTurma(xadrez, grupoA));
+        OficinaTurma desativado = oficinaTurmaRepository.save(new OficinaTurma(futebol, grupoB));
+        LocalDate segunda = LocalDate.of(2026, 11, 23);
+
+        Semanario passes = semanario(futebol, grupoA, segunda, "Passes curtos");
+        semanario(futebol, grupoB, segunda, "Chute a gol");
+        desativado.setAtivo(false);
+        oficinaTurmaRepository.save(desativado);
+        arquivoRepository.save(adra.ifsp.edu.br.api.domain.model.Arquivo.builder()
+                .entidadeTipo(adra.ifsp.edu.br.api.domain.enums.EntidadeArquivo.SEMANARIO)
+                .entidadeId(passes.getSemanarioId())
+                .categoria(adra.ifsp.edu.br.api.domain.enums.CategoriaArquivo.MATERIAL_SEMANARIO)
+                .provedor(adra.ifsp.edu.br.api.domain.enums.ProvedorArmazenamento.SUPABASE)
+                .chave("semanario/teste-" + passes.getSemanarioId() + ".pdf")
+                .nomeOriginal("passes.pdf").mimeType("application/pdf").tamanhoBytes(1000L)
+                .hashSha256("a".repeat(64)).enviadoPor(oficineiro).criadoEm(java.time.LocalDateTime.now())
+                .build());
+
+        // Qualquer dia da semana vale a segunda.
+        var grupos = semanarioService.daSemana(segunda.plusDays(3)).stream()
+                .filter(g -> g.nomeTurma().startsWith("Semana Grupo"))
+                .toList();
+
+        assertThat(grupos).extracting(adra.ifsp.edu.br.api.domain.dto.semanario.SemanaDoGrupoDTO::nomeTurma)
+                .containsExactly("Semana Grupo A", "Semana Grupo B");
+        assertThat(grupos.get(0).oficinas())
+                .extracting(o -> o.nomeOficina(), o -> o.semanario() == null ? null : o.semanario().conteudoPrevisto(),
+                        o -> o.temMaterial(), o -> o.nomeOficineiro())
+                .containsExactly(
+                        tuple("Futebol Semana", "Passes curtos", true, "Usuário OFICINEIRO"),
+                        tuple("Xadrez Semana", null, false, "Usuário OFICINEIRO"));
+        // Vínculo desativado depois do envio: o semanário enviado continua aparecendo.
+        assertThat(grupos.get(1).oficinas())
+                .extracting(o -> o.nomeOficina(), o -> o.semanario().conteudoPrevisto(), o -> o.temMaterial())
+                .containsExactly(tuple("Futebol Semana", "Chute a gol", false));
+        // Um semanário para imprimir: todos os campos, e 404 quando não existe.
+        assertThat(semanarioService.buscar(passes.getSemanarioId()))
+                .extracting(s -> s.nomeOficina(), s -> s.nomeTurma(), s -> s.conteudoPrevisto(), s -> s.nomeEnviadoPor())
+                .containsExactly("Futebol Semana", "Semana Grupo A", "Passes curtos", "Usuário OFICINEIRO");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> semanarioService.buscar(passes.getSemanarioId() + 9999))
+                .isInstanceOf(adra.ifsp.edu.br.api.exception.EntidadeNaoEncontradaException.class);
+        // Semana sem envio: tudo pendente, só os vínculos ativos.
+        assertThat(semanarioService.daSemana(segunda.plusWeeks(1)).stream()
+                .filter(g -> g.nomeTurma().startsWith("Semana Grupo")).toList())
+                .singleElement()
+                .satisfies(g -> assertThat(g.oficinas()).allMatch(o -> o.semanario() == null).hasSize(2));
+    }
+
+    private Semanario semanario(Oficina oficina, Turma turma, LocalDate segunda, String conteudo) {
+        Semanario semanario = new Semanario();
+        semanario.setOficina(oficina);
+        semanario.setTurma(turma);
+        semanario.setSemanaInicio(segunda);
+        semanario.setConteudoPrevisto(conteudo);
+        semanario.setEnviadoPor(oficineiro);
+        return semanarioRepository.save(semanario);
     }
 
     private Turma grupo(String nome) {

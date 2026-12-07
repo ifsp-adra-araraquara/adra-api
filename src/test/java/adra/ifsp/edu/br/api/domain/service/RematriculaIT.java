@@ -50,6 +50,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import com.jayway.jsonpath.JsonPath;
 
 import adra.ifsp.edu.br.api.ContainerPostgresAdra;
+import adra.ifsp.edu.br.api.PeriodoDeTeste;
 import adra.ifsp.edu.br.api.domain.dto.comum.EnderecoDTO;
 import adra.ifsp.edu.br.api.domain.dto.precadastro.PreCadastroDadosDTO;
 import adra.ifsp.edu.br.api.domain.dto.precadastro.PreCadastroDadosDTO.Autorizacoes;
@@ -106,6 +107,10 @@ class RematriculaIT {
     private static final String CPF_MAE_SEM_CPF = "38798113500";
     private static final String CPF_ATUALIZA = "72234906164";
     private static final String CPF_MAE_ATUALIZA = "69695946968";
+    private static final String CPF_FORA_DO_PRAZO = "52601815906";
+    private static final String CPF_MAE_FORA_DO_PRAZO = "08301661305";
+    private static final String CPF_REABERTO = "18609139034";
+    private static final String CPF_MAE_REABERTO = "99603082430";
 
     private final int ano = LocalDate.now().getYear();
     private final int proximoAno = ano + 1;
@@ -136,21 +141,32 @@ class RematriculaIT {
         when(storage.provedor()).thenReturn(ProvedorArmazenamento.SUPABASE);
         when(storage.urlTemporaria(any(), any())).thenReturn(URI.create("https://storage.test/arquivo"));
         when(turnstile.tokenValido(TOKEN)).thenReturn(true);
+        PeriodoDeTeste.abrirAnoCorrente(jdbc);
     }
 
-    /** O período aberto mudaria o ano das inscrições dos outros testes (contexto compartilhado). */
     @AfterEach
     void fecharPeriodos() {
-        jdbc.update("delete from adra.periodo_matricula");
+        PeriodoDeTeste.fecharTodos(jdbc);
     }
 
     @Test
-    @DisplayName("Sem período aberto a inscrição é do ano corrente; com o período do ano seguinte, vai para ele")
+    @DisplayName("Sem período aberto o link fica encerrado e recusa o envio; aberto, a inscrição vai para o ano do período")
     void periodoDefineOAnoDaInscricao() throws Exception {
+        PeriodoDeTeste.fecharTodos(jdbc);
         mvc.perform(get("/api/pre-cadastro/inscricao"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ano").value(ano))
                 .andExpect(jsonPath("$.periodoAberto").value(false));
+        postar("Crianca Fora do Prazo", CPF_FORA_DO_PRAZO, CPF_MAE_FORA_DO_PRAZO, "Rua Nova")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.mensagem").value(org.hamcrest.Matchers.containsString("encerradas")));
+        assertThat(jdbc.queryForObject("select count(*) from adra.pre_cadastro where cpf = ?", Integer.class,
+                CPF_FORA_DO_PRAZO)).isZero();
+
+        PeriodoDeTeste.abrirAnoCorrente(jdbc);
+        mvc.perform(get("/api/pre-cadastro/inscricao"))
+                .andExpect(jsonPath("$.ano").value(ano))
+                .andExpect(jsonPath("$.periodoAberto").value(true));
 
         abrirPeriodo(proximoAno);
 
@@ -166,6 +182,48 @@ class RematriculaIT {
 
         mvc.perform(get("/api/pre-cadastro/" + id).with(perfil(ASSISTENTE_SOCIAL)))
                 .andExpect(jsonPath("$.anoReferencia").value(proximoAno));
+    }
+
+    @Test
+    @DisplayName("Encerrar agora fecha o link no mesmo dia; reabrir e agendar voltam a valer")
+    void encerrarAgoraEReabrir() throws Exception {
+        LocalDate hoje = LocalDate.now();
+        mvc.perform(post("/api/matriculas/periodos/" + ano + "/encerrar").with(perfil(ASSISTENTE_SOCIAL)))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(post("/api/matriculas/periodos/" + ano + "/encerrar").with(perfil(COORDENADOR)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.abertoHoje").value(false))
+                .andExpect(jsonPath("$.situacao").value("ENCERRADO"))
+                .andExpect(jsonPath("$.fim").value(hoje.minusDays(1).toString()));
+        mvc.perform(get("/api/pre-cadastro/inscricao"))
+                .andExpect(jsonPath("$.periodoAberto").value(false))
+                .andExpect(jsonPath("$.abreEm").doesNotExist());
+        postar("Crianca Encerrada", CPF_FORA_DO_PRAZO, CPF_MAE_FORA_DO_PRAZO, "Rua Nova").andExpect(status().isConflict());
+        mvc.perform(post("/api/matriculas/periodos/" + ano + "/encerrar").with(perfil(COORDENADOR)))
+                .andExpect(status().isConflict());
+
+        // Agendado para daqui a 10 dias: o link encerrado já diz quando volta.
+        String agendado = "{\"inicio\":\"" + hoje.plusDays(10) + "\"}";
+        mvc.perform(put("/api/matriculas/periodos/" + proximoAno).with(perfil(COORDENADOR))
+                        .contentType(MediaType.APPLICATION_JSON).content(agendado))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.situacao").value("AGENDADO"));
+        mvc.perform(get("/api/pre-cadastro/inscricao"))
+                .andExpect(jsonPath("$.periodoAberto").value(false))
+                .andExpect(jsonPath("$.abreEm").value(hoje.plusDays(10).toString()));
+
+        // Reabrir por alguns dias (lista de espera): volta a receber, com a data de fim.
+        String reaberto = "{\"inicio\":\"" + hoje.minusDays(1) + "\",\"fim\":\"" + hoje.plusDays(3) + "\"}";
+        mvc.perform(put("/api/matriculas/periodos/" + ano).with(perfil(COORDENADOR))
+                        .contentType(MediaType.APPLICATION_JSON).content(reaberto))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.situacao").value("ABERTO"));
+        mvc.perform(get("/api/pre-cadastro/inscricao"))
+                .andExpect(jsonPath("$.ano").value(ano))
+                .andExpect(jsonPath("$.periodoAberto").value(true))
+                .andExpect(jsonPath("$.fim").value(hoje.plusDays(3).toString()));
+        assertThat(enviar(CPF_REABERTO, CPF_MAE_REABERTO, "Rua Nova", false)).isNotNull();
     }
 
     @Test
@@ -456,6 +514,14 @@ class RematriculaIT {
     }
 
     private Long enviar(String nome, String cpf, String cpfMae, String rua, boolean comAnexos) throws Exception {
+        String resposta = postar(nome, cpf, cpfMae, rua)
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(resposta, "$.preCadastroId")).longValue();
+    }
+
+    private org.springframework.test.web.servlet.ResultActions postar(String nome, String cpf, String cpfMae, String rua)
+            throws Exception {
         PreCadastroRequestDTO requisicao = new PreCadastroRequestDTO(nome, LocalDate.of(2016, 4, 12), cpf,
                 Sexo.FEMININO, "familia@teste.local", dados(cpfMae, rua), "");
         var envio = multipart("/api/pre-cadastro")
@@ -464,10 +530,7 @@ class RematriculaIT {
                 // Foto e documentos são obrigatórios no link público.
                 .file(imagem("foto", 2)).file(imagem("documentosCrianca", 3)).file(imagem("documentosResponsavel", 4))
                 .param("captcha", TOKEN);
-        String resposta = mvc.perform(envio.header("X-Forwarded-For", "teste-" + UUID.randomUUID()))
-                .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString();
-        return ((Number) JsonPath.read(resposta, "$.preCadastroId")).longValue();
+        return mvc.perform(envio.header("X-Forwarded-For", "teste-" + UUID.randomUUID()));
     }
 
     private static PreCadastroDadosDTO dados(String cpfMae, String rua) {

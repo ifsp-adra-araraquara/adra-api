@@ -3,6 +3,7 @@ package adra.ifsp.edu.br.api.web.controller;
 import adra.ifsp.edu.br.api.domain.dto.PaginaDTO;
 import org.springframework.format.annotation.DateTimeFormat;
 import java.time.LocalDate;
+import adra.ifsp.edu.br.api.domain.dto.semanario.SemanaDoGrupoDTO;
 import adra.ifsp.edu.br.api.domain.dto.semanario.SemanarioRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.semanario.SemanarioResponseDTO;
 import adra.ifsp.edu.br.api.domain.service.SemanarioService;
@@ -51,6 +52,22 @@ public class SemanarioController {
     ) {
         return ResponseEntity.ok(semanarioService.listar(semana, turmaId, oficinaId, busca,
                 Math.max(pagina, 0), Math.min(Math.max(tamanho, 1), 100)));
+    }
+
+    /** Tela Semanários, modo "Por semana": grupos com o semanário de cada oficina (ou pendente). */
+    @PreAuthorize("hasRole('COORDENADOR')")
+    @GetMapping("/semana")
+    public ResponseEntity<List<SemanaDoGrupoDTO>> daSemana(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate semana
+    ) {
+        return ResponseEntity.ok(semanarioService.daSemana(semana));
+    }
+
+    /** Um semanário para imprimir: coordenação, Assistente Social ou o oficineiro da oficina. */
+    @PreAuthorize("hasAnyRole('COORDENADOR', 'ASSISTENTE_SOCIAL') or (hasRole('OFICINEIRO') and @acessoTurma.podeAcessarSemanario(#id))")
+    @GetMapping("/{id:\\d+}")
+    public ResponseEntity<SemanarioResponseDTO> buscar(@PathVariable Long id) {
+        return ResponseEntity.ok(semanarioService.buscar(id));
     }
 
     @PreAuthorize("hasRole('OFICINEIRO')")

@@ -27,6 +27,16 @@ public interface AssistidoRepository extends JpaRepository<Assistido, Long>, Jpa
     /** Mesma data de nascimento: poucos por dia; o nome é comparado sem acento no serviço. */
     List<Assistido> findByDataNascimento(LocalDate dataNascimento);
 
+    interface GrupoDoAtendido {
+        Long getAssistidoId();
+
+        String getNomeTurma();
+    }
+
+    /** Grupo atual de cada atendido (só quem tem grupo) — lista de aprovados dos pré-cadastros. */
+    @Query("SELECT a.assistidoId AS assistidoId, t.nomeTurma AS nomeTurma FROM Assistido a JOIN a.turma t WHERE a.assistidoId IN :ids")
+    List<GrupoDoAtendido> gruposDosAtendidos(@Param("ids") Collection<Long> ids);
+
     /** Quais destes CPFs já são de algum atendido — uma query para a lista de pré-cadastros inteira. */
     @Query("SELECT a.cpf FROM Assistido a WHERE a.cpf IN :cpfs")
     List<String> findCpfsCadastrados(@Param("cpfs") Collection<String> cpfs);
