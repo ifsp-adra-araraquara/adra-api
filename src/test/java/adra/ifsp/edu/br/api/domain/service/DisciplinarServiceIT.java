@@ -477,7 +477,7 @@ class DisciplinarServiceIT {
     @DisplayName("Oficineiro não acessa dados disciplinares (DT-01)")
     void oficineiroNaoAcessa() {
         autenticarComo(oficineiro);
-        assertThatThrownBy(() -> disciplinarController.buscarFicha(assistido.getAssistidoId()))
+        assertThatThrownBy(() -> disciplinarController.buscarFicha(assistido.getAssistidoId(), null))
                 .isInstanceOf(AuthorizationDeniedException.class);
     }
 
