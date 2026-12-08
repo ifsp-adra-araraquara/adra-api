@@ -194,7 +194,7 @@ public class AssistidoService {
         if (emAcompanhamento) {
             Specification<Assistido> spec = filtro(busca, turmaId, oficinaId, StatusGeral.ATIVO, proximoAno, ano);
             List<Assistido> ativos = assistidoRepository.findAll(spec, porNome);
-            Map<Long, IndicadorFrequencia> frequencias = indicadoresService.frequencias(ativos);
+            Map<Long, IndicadorFrequencia> frequencias = indicadoresService.frequencias(ativos, ano);
             List<Assistido> filtrados = ativos.stream()
                     .filter(a -> frequencias.get(a.getAssistidoId()).emAcompanhamento())
                     .toList();
@@ -213,7 +213,7 @@ public class AssistidoService {
 
         Specification<Assistido> spec = filtro(busca, turmaId, oficinaId, status, proximoAno, ano);
         Page<Assistido> page = assistidoRepository.findAll(spec, PageRequest.of(pagina, tamanho, porNome));
-        List<AssistidoResponseDTO> linhas = paraLinhas(page.getContent(), indicadoresService.frequencias(page.getContent()), turmaId, ano);
+        List<AssistidoResponseDTO> linhas = paraLinhas(page.getContent(), indicadoresService.frequencias(page.getContent(), ano), turmaId, ano);
         return new PaginaDTO<>(linhas, page.getNumber(), page.getSize(), page.getTotalElements(), page.getTotalPages());
     }
 
@@ -228,7 +228,7 @@ public class AssistidoService {
     public AssistidoContagemDTO contar(String busca, Long turmaId, Long oficinaId, Integer ano) {
         long todos = assistidoRepository.count(filtro(busca, turmaId, oficinaId, null, false, ano));
         List<Assistido> ativos = assistidoRepository.findAll(filtro(busca, turmaId, oficinaId, StatusGeral.ATIVO, false, ano));
-        long emAcompanhamento = indicadoresService.frequencias(ativos).values().stream()
+        long emAcompanhamento = indicadoresService.frequencias(ativos, ano).values().stream()
                 .filter(IndicadorFrequencia::emAcompanhamento)
                 .count();
         long inativos = assistidoRepository.count(filtro(busca, turmaId, oficinaId, StatusGeral.INATIVO, false, ano));

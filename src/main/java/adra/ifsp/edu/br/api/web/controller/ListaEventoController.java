@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import adra.ifsp.edu.br.api.domain.dto.lista.AtendidoListaEventoDTO;
+import adra.ifsp.edu.br.api.domain.service.AnoTrabalhoResolver;
 import adra.ifsp.edu.br.api.domain.service.ListaEventoService;
 import lombok.RequiredArgsConstructor;
 
@@ -22,14 +23,16 @@ import lombok.RequiredArgsConstructor;
 public class ListaEventoController {
 
     private final ListaEventoService service;
+    private final AnoTrabalhoResolver anoTrabalho;
 
     /** Ex.: GET /api/listas/evento?turmaIds=1,2,3&comResponsavel=false */
     @GetMapping("/evento")
     public ResponseEntity<List<AtendidoListaEventoDTO>> evento(
             @RequestParam List<Long> turmaIds,
-            @RequestParam(defaultValue = "false") boolean comResponsavel) {
+            @RequestParam(defaultValue = "false") boolean comResponsavel,
+            @RequestParam(required = false) Integer ano) {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(service.atendidos(turmaIds, comResponsavel));
+                .body(service.atendidos(turmaIds, comResponsavel, anoTrabalho.resolver(ano)));
     }
 }

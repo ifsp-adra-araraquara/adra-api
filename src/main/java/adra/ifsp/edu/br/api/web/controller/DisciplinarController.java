@@ -18,6 +18,7 @@ import adra.ifsp.edu.br.api.domain.dto.disciplinar.RegistroVariosRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.disciplinar.ResolverConsequenciaRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.disciplinar.SinalizacaoDisciplinarDTO;
 import adra.ifsp.edu.br.api.domain.dto.disciplinar.ZerarContagemRequestDTO;
+import adra.ifsp.edu.br.api.domain.service.AnoTrabalhoResolver;
 import adra.ifsp.edu.br.api.domain.service.DisciplinarService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -46,6 +47,7 @@ import java.util.List;
 public class DisciplinarController {
 
     private final DisciplinarService disciplinarService;
+    private final AnoTrabalhoResolver anoTrabalho;
 
     // ---- Motivos ----
 
@@ -80,11 +82,12 @@ public class DisciplinarController {
             @RequestParam(defaultValue = "false") boolean somentePendencias,
             @RequestParam(defaultValue = "false") boolean somenteRecomendacoes,
             @RequestParam(defaultValue = "false") boolean incluirArquivados,
+            @RequestParam(required = false) Integer ano,
             @RequestParam(defaultValue = "0") int pagina,
             @RequestParam(defaultValue = "20") int tamanho
     ) {
         return ResponseEntity.ok(disciplinarService.listar(busca, nivel, somentePendencias, somenteRecomendacoes, incluirArquivados,
-                Math.max(pagina, 0), Math.min(Math.max(tamanho, 1), 100)));
+                anoTrabalho.resolver(ano), Math.max(pagina, 0), Math.min(Math.max(tamanho, 1), 100)));
     }
 
     /** FT-22: um fato com vários atendidos — um registro por atendido, tudo ou nada. */
@@ -102,8 +105,9 @@ public class DisciplinarController {
     // ---- Ficha do assistido ----
 
     @GetMapping("/assistidos/{assistidoId}/disciplinar")
-    public ResponseEntity<FichaDisciplinarDTO> buscarFicha(@PathVariable Long assistidoId) {
-        return ResponseEntity.ok(disciplinarService.buscarFicha(assistidoId));
+    public ResponseEntity<FichaDisciplinarDTO> buscarFicha(@PathVariable Long assistidoId,
+                                                          @RequestParam(required = false) Integer ano) {
+        return ResponseEntity.ok(disciplinarService.buscarFicha(assistidoId, anoTrabalho.resolver(ano)));
     }
 
     /** Devolve o registro lançado e a recomendação pendente do assistido, se houver. */

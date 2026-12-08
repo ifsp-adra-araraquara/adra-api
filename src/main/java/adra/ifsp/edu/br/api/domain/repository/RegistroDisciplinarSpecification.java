@@ -7,6 +7,7 @@ import adra.ifsp.edu.br.api.domain.model.RegistroDisciplinar;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -23,10 +24,22 @@ public final class RegistroDisciplinarSpecification {
     public static Specification<RegistroDisciplinar> comFiltros(String busca, NivelDisciplinar nivel,
                                                                 boolean somentePendencias, boolean somenteRecomendacoes,
                                                                 boolean incluirArquivados) {
+        return comFiltros(busca, nivel, somentePendencias, somenteRecomendacoes, incluirArquivados, null);
+    }
+
+    /**
+     * @param ano ano de trabalho (não o corrente): só os registros daquele ano, inclusive os
+     *            arquivados no encerramento do ano. null = como sempre.
+     */
+    public static Specification<RegistroDisciplinar> comFiltros(String busca, NivelDisciplinar nivel,
+                                                                boolean somentePendencias, boolean somenteRecomendacoes,
+                                                                boolean incluirArquivados, Integer ano) {
         return (root, query, cb) -> {
             List<Predicate> predicados = new ArrayList<>();
 
-            if (!incluirArquivados) {
+            if (ano != null) {
+                predicados.add(cb.between(root.get("dataRegistro"), LocalDate.of(ano, 1, 1), LocalDate.of(ano, 12, 31)));
+            } else if (!incluirArquivados) {
                 predicados.add(cb.isFalse(root.get("arquivado")));
             }
             if (nivel != null) {

@@ -30,6 +30,15 @@ public class ListaEventoService {
 
     @Transactional(readOnly = true)
     public List<AtendidoListaEventoDTO> atendidos(List<Long> turmaIds, boolean comResponsavel) {
+        return atendidos(turmaIds, comResponsavel, null);
+    }
+
+    /**
+     * {@code ano}: ano de trabalho que não é o corrente — os atendidos daquele ano em cada grupo
+     * (em 01/01 de um ano futuro, em 31/12 de um ano passado).
+     */
+    @Transactional(readOnly = true)
+    public List<AtendidoListaEventoDTO> atendidos(List<Long> turmaIds, boolean comResponsavel, Integer ano) {
         Set<Long> grupos = turmaIds == null ? Set.of() : new LinkedHashSet<>(turmaIds);
         grupos.remove(null);
         if (grupos.isEmpty()) {
@@ -40,7 +49,9 @@ public class ListaEventoService {
         }
         Collator alfabetica = Collator.getInstance(Locale.of("pt", "BR"));
         alfabetica.setStrength(Collator.PRIMARY);
-        return repository.atendidos(grupos, LocalDate.now(), comResponsavel).stream()
+        LocalDate dia = ano == null ? LocalDate.now()
+                : ano > LocalDate.now().getYear() ? LocalDate.of(ano, 1, 1) : LocalDate.of(ano, 12, 31);
+        return repository.atendidos(grupos, dia, comResponsavel, ano).stream()
                 .sorted(Comparator.comparing(AtendidoListaEventoDTO::nomeCompleto, alfabetica))
                 .toList();
     }
