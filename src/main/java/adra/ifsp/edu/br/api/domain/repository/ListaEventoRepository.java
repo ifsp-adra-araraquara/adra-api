@@ -22,7 +22,21 @@ public class ListaEventoRepository {
      * Um atendido aparece uma vez só, mesmo se estiver em dois grupos marcados.
      */
     public List<AtendidoListaEventoDTO> atendidos(Collection<Long> turmaIds, LocalDate dia, boolean comResponsavel) {
-        return jdbc.sql("""
+        return atendidos(turmaIds, dia, comResponsavel, null);
+    }
+
+    /**
+     * {@code ano}: ano de trabalho que não é o corrente — só quem tem o vínculo pela matrícula daquele
+     * ano, não desligada (quem não renovou fica de fora, mesmo com o vínculo antigo ainda aberto).
+     */
+    public List<AtendidoListaEventoDTO> atendidos(Collection<Long> turmaIds, LocalDate dia, boolean comResponsavel,
+                                                  Integer ano) {
+        String doAno = ano == null ? "" : """
+                           AND EXISTS (SELECT 1 FROM adra.matricula m
+                                        WHERE m.matricula_id = ta.matricula_id AND m.ano = :ano
+                                          AND m.status <> 'DESLIGADA')
+                """;
+        var consulta = jdbc.sql("""
                         SELECT DISTINCT ON (a.assistido_id)
                                a.assistido_id, a.nome_completo, a.data_nascimento, t.turma_id, t.nome_turma,
                                resp.nome_completo AS responsavel_nome, resp.telefone AS responsavel_telefone
@@ -41,11 +55,16 @@ public class ListaEventoRepository {
                            AND ta.status = 'ATIVO'
                            AND ta.data_entrada <= :dia
                            AND (ta.data_saida IS NULL OR ta.data_saida >= :dia)
+                        """ + doAno + """
                          ORDER BY a.assistido_id, ta.data_entrada DESC
                         """)
                 .param("turmaIds", turmaIds)
                 .param("dia", dia)
-                .param("comResponsavel", comResponsavel)
+                .param("comResponsavel", comResponsavel);
+        if (ano != null) {
+            consulta = consulta.param("ano", ano);
+        }
+        return consulta
                 .query((rs, i) -> new AtendidoListaEventoDTO(
                         rs.getLong("assistido_id"),
                         rs.getString("nome_completo"),

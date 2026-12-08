@@ -93,6 +93,8 @@ class AnoLetivoIT {
     @Autowired private SemanarioService semanarioService;
     @Autowired private OficinaService oficinaService;
     @Autowired private ResponsavelService responsavelService;
+    @Autowired private ListaEventoService listaEventoService;
+    @Autowired private FrequenciaService frequenciaService;
     @Autowired private adra.ifsp.edu.br.api.domain.repository.OficinaTurmaRepository oficinaTurmaRepository;
     @Autowired private AssistidoRepository assistidoRepository;
     @Autowired private TurmaRepository turmaRepository;
@@ -294,6 +296,19 @@ class AnoLetivoIT {
                     assertThat(r.assistidosAtivos()).isEqualTo(1);
                 });
         assertThat(responsavelService.listar(null)).extracting(r -> r.cpf()).contains("13874161463", "80671061771");
+
+        // Quem não renovou continua no grupo neste ano (vínculo aberto até o encerramento), mas não entra
+        // na lista de evento, na grade de um mês do ano seguinte nem conta no ano seguinte.
+        transacao.executeWithoutResult(s -> vinculoTurmaService.vincular(
+                assistidoRepository.findById(naoRenovou).orElseThrow(), turmaRepository.findById(turma.getTurmaId()).orElseThrow()));
+        List<Long> turmaIds = List.of(turma.getTurmaId());
+        assertThat(listaEventoService.atendidos(turmaIds, false, PROXIMO)).extracting(a -> a.assistidoId())
+                .containsExactly(renovou);
+        assertThat(listaEventoService.atendidos(turmaIds, false, null)).extracting(a -> a.assistidoId())
+                .containsExactly(naoRenovou);
+        assertThat(frequenciaService.gradeMensal(turma.getTurmaId(), java.time.YearMonth.of(PROXIMO, 2)).linhas())
+                .extracting(l -> l.assistidoId()).containsExactly(renovou);
+        assertThat(frequenciaService.historicoDoAtendido(renovou, PROXIMO)).isEmpty();
     }
 
     private Turma grupo(String nome) {

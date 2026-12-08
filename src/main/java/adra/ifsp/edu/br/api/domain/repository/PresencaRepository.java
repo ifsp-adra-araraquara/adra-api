@@ -39,7 +39,8 @@ public interface PresencaRepository extends JpaRepository<Presenca, Long> {
                   JOIN adra.chamada c
                     ON c.turma_id = ta.turma_id
                    AND c.data_chamada >= ta.data_entrada
-                   AND c.data_chamada <= COALESCE(ta.data_saida, :hoje)
+                   AND c.data_chamada <= COALESCE(ta.data_saida, :fim)
+                   AND c.data_chamada BETWEEN :inicio AND :fim
                  WHERE ta.assistido_id IN (:assistidoIds)
             ),
             com_status AS (
@@ -61,5 +62,6 @@ public interface PresencaRepository extends JpaRepository<Presenca, Long> {
               FROM com_quebras
              GROUP BY assistido_id
             """, nativeQuery = true)
-    List<FrequenciaDoAssistido> frequencias(@Param("assistidoIds") Collection<Long> assistidoIds, @Param("hoje") LocalDate hoje);
+    List<FrequenciaDoAssistido> frequencias(@Param("assistidoIds") Collection<Long> assistidoIds,
+                                            @Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim);
 }

@@ -32,14 +32,31 @@ public class AssistidoIndicadoresService {
     private final PresencaRepository presencaRepository;
     private final AssistidoResponsavelRepository assistidoResponsavelRepository;
 
+    /** Frequência no ano em curso (de 01/01 até hoje). */
     @Transactional(readOnly = true)
     public Map<Long, IndicadorFrequencia> frequencias(Collection<Assistido> assistidos) {
+        return frequencias(assistidos, null);
+    }
+
+    /**
+     * Frequência só com as chamadas do ano: cada ano letivo começa do zero. {@code ano} null =
+     * ano em curso (até hoje); ano passado = o ano inteiro; ano que ainda não começou = sem chamadas.
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, IndicadorFrequencia> frequencias(Collection<Assistido> assistidos, Integer ano) {
         if (assistidos.isEmpty()) {
             return Map.of();
         }
 
+        LocalDate hoje = LocalDate.now();
+        int doAno = ano == null ? hoje.getYear() : ano;
+        LocalDate inicio = LocalDate.of(doAno, 1, 1);
+        LocalDate fimDoAno = LocalDate.of(doAno, 12, 31);
+        LocalDate fim = fimDoAno.isAfter(hoje) ? hoje : fimDoAno;
+
         List<Long> ids = assistidos.stream().map(Assistido::getAssistidoId).toList();
-        Map<Long, FrequenciaDoAssistido> frequencias = presencaRepository.frequencias(ids, LocalDate.now()).stream()
+        Map<Long, FrequenciaDoAssistido> frequencias = (inicio.isAfter(fim) ? List.<FrequenciaDoAssistido>of()
+                : presencaRepository.frequencias(ids, inicio, fim)).stream()
                 .collect(Collectors.toMap(FrequenciaDoAssistido::getAssistidoId, Function.identity()));
 
         Map<Long, IndicadorFrequencia> resultado = new HashMap<>();

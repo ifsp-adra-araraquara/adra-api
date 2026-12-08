@@ -6,6 +6,7 @@ import adra.ifsp.edu.br.api.domain.dto.chamada.PresencaChamadaRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.chamada.StatusChamadaDiaDTO;
 import adra.ifsp.edu.br.api.domain.dto.presenca.FrequenciaDiaDTO;
 import adra.ifsp.edu.br.api.domain.dto.presenca.GradeMensalTurmaDTO;
+import adra.ifsp.edu.br.api.domain.service.AnoTrabalhoResolver;
 import adra.ifsp.edu.br.api.domain.service.ChamadaService;
 import adra.ifsp.edu.br.api.domain.service.FrequenciaService;
 import adra.ifsp.edu.br.api.domain.service.StatusChamadaService;
@@ -30,12 +31,14 @@ public class ChamadaController {
     private final ChamadaService chamadaService;
     private final FrequenciaService frequenciaService;
     private final StatusChamadaService statusChamadaService;
+    private final AnoTrabalhoResolver anoTrabalho;
 
     /** Aba "Chamadas" da ficha do atendido — histórico de frequência por chamada lançada. */
     @PreAuthorize("hasAnyRole('COORDENADOR', 'ASSISTENTE_SOCIAL', 'EDUCADOR_SOCIAL')")
     @GetMapping("/assistido/{idAssistido}/frequencia")
-    public ResponseEntity<List<FrequenciaDiaDTO>> buscarFrequenciaAssistido(@PathVariable Long idAssistido) {
-        return ResponseEntity.ok(frequenciaService.historicoDoAtendido(idAssistido));
+    public ResponseEntity<List<FrequenciaDiaDTO>> buscarFrequenciaAssistido(@PathVariable Long idAssistido,
+                                                                           @RequestParam(required = false) Integer ano) {
+        return ResponseEntity.ok(frequenciaService.historicoDoAtendido(idAssistido, anoTrabalho.resolver(ano)));
     }
 
     /**

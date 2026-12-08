@@ -492,11 +492,24 @@ public class DisciplinarService {
 
     @Transactional(readOnly = true)
     public FichaDisciplinarDTO buscarFicha(Long assistidoId) {
+        return buscarFicha(assistidoId, null);
+    }
+
+    /**
+     * {@code ano}: ano de trabalho que não é o corrente — só os registros daquele ano, e a contagem
+     * da escada com eles (inclusive os arquivados no encerramento). null = como sempre.
+     */
+    @Transactional(readOnly = true)
+    public FichaDisciplinarDTO buscarFicha(Long assistidoId, Integer ano) {
         Assistido assistido = buscarAssistido(assistidoId);
         List<RegistroDisciplinar> registros = registroRepository.findHistorico(assistido);
+        if (ano != null) {
+            registros = registros.stream().filter(r -> r.getDataRegistro().getYear() == ano).toList();
+        }
         LocalDate hoje = LocalDate.now();
 
-        List<RegistroDisciplinar> ativos = registros.stream().filter(r -> !r.isArquivado()).toList();
+        List<RegistroDisciplinar> ativos = ano != null ? registros
+                : registros.stream().filter(r -> !r.isArquivado()).toList();
         long ocorrencias = contar(ativos, NivelDisciplinar.OCORRENCIA);
         long advertencias = contar(ativos, NivelDisciplinar.ADVERTENCIA);
         long suspensoes = contar(ativos, NivelDisciplinar.SUSPENSAO);
@@ -526,10 +539,18 @@ public class DisciplinarService {
     public PaginaDTO<RegistroDisciplinarResponseDTO> listar(String busca, NivelDisciplinar nivel,
                                                             boolean somentePendencias, boolean somenteRecomendacoes,
                                                             boolean incluirArquivados, int pagina, int tamanho) {
+        return listar(busca, nivel, somentePendencias, somenteRecomendacoes, incluirArquivados, null, pagina, tamanho);
+    }
+
+    /** {@code ano}: ano de trabalho que não é o corrente — só os registros daquele ano. */
+    @Transactional(readOnly = true)
+    public PaginaDTO<RegistroDisciplinarResponseDTO> listar(String busca, NivelDisciplinar nivel,
+                                                            boolean somentePendencias, boolean somenteRecomendacoes,
+                                                            boolean incluirArquivados, Integer ano, int pagina, int tamanho) {
         Sort ordem = Sort.by(Sort.Order.desc("dataRegistro"), Sort.Order.desc("registroId"));
         Page<RegistroDisciplinar> page = registroRepository.findAll(
                 RegistroDisciplinarSpecification.comFiltros(busca, nivel, somentePendencias, somenteRecomendacoes,
-                        incluirArquivados),
+                        incluirArquivados, ano),
                 PageRequest.of(pagina, tamanho, ordem));
         return PaginaDTO.de(page.map(RegistroDisciplinarResponseDTO::de));
     }

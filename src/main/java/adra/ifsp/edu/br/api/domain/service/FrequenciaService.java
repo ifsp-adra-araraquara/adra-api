@@ -64,7 +64,11 @@ public class FrequenciaService {
                 .collect(Collectors.toMap(Chamada::getDataChamada, Function.identity()));
         List<ColunaGradeDTO> colunas = colunas(turma, inicio, fim, chamadasPorData);
 
-        List<TurmaAlunos> vinculos = turmaAlunosRepository.findVinculosNoPeriodo(turma, inicio, fim);
+        // Vínculo pela matrícula de outro ano não entra (ex.: quem não renovou, num mês do ano seguinte
+        // antes do encerramento). Vínculo sem matrícula (cadastro antigo) segue valendo.
+        List<TurmaAlunos> vinculos = turmaAlunosRepository.findVinculosNoPeriodo(turma, inicio, fim).stream()
+                .filter(v -> v.getMatricula() == null || v.getMatricula().getAno() == mes.getYear())
+                .toList();
         List<Assistido> atendidos = semRepetir(vinculos);
         Map<Long, Map<Long, StatusPresenca>> faltas = faltasPorAtendidoEChamada(chamadasPorData.values(), atendidos);
         Map<Long, List<TurmaAlunos>> vinculosPorAtendido = vinculos.stream()
@@ -82,6 +86,11 @@ public class FrequenciaService {
 
     /** Todas as chamadas lançadas dos grupos por onde o atendido passou, no período de cada vínculo. Mais recente primeiro. */
     public List<FrequenciaDiaDTO> historicoDoAtendido(Long assistidoId) {
+        return historicoDoAtendido(assistidoId, null);
+    }
+
+    /** {@code ano}: ano de trabalho que não é o corrente — só as chamadas daquele ano. */
+    public List<FrequenciaDiaDTO> historicoDoAtendido(Long assistidoId, Integer ano) {
         Assistido atendido = assistidoRepository.findById(assistidoId)
                 .orElseThrow(() -> new EntidadeNaoEncontradaException("Atendido não encontrado: id " + assistidoId));
 
@@ -101,7 +110,10 @@ public class FrequenciaService {
             }
         }
         historico.sort(Comparator.comparing(FrequenciaDiaDTO::data).reversed());
-        return historico.stream().distinct().toList();
+        return historico.stream()
+                .filter(dia -> ano == null || dia.data().getYear() == ano)
+                .distinct()
+                .toList();
     }
 
     /** Uma coluna por dia de chamada do grupo no mês; dia com chamada lançada fora da grade também entra. */
