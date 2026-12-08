@@ -19,7 +19,9 @@ public record VinculoTurmaAssistidoResponseDTO(
         Boolean turmaAtiva,
         LocalDate dataEntrada,
         LocalDate dataSaida,
-        StatusGeral status
+        StatusGeral status,
+        // Ano da matrícula do vínculo (null em vínculo antigo, sem matrícula): separa o histórico por ano.
+        Integer ano
 ) {
     public static VinculoTurmaAssistidoResponseDTO fromEntity(TurmaAlunos vinculo) {
         return new VinculoTurmaAssistidoResponseDTO(
@@ -29,7 +31,8 @@ public record VinculoTurmaAssistidoResponseDTO(
                 vinculo.getTurma().getAtivo(),
                 vinculo.getDataEntrada(),
                 vinculo.getDataSaida(),
-                vinculo.getStatus()
+                vinculo.getStatus(),
+                vinculo.getMatricula() == null ? null : vinculo.getMatricula().getAno()
         );
     }
 }

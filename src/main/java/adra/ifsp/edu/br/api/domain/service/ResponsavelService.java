@@ -8,6 +8,7 @@ import adra.ifsp.edu.br.api.domain.enums.ModuloSistema;
 import adra.ifsp.edu.br.api.domain.mapper.ResponsavelMapper;
 import adra.ifsp.edu.br.api.domain.model.Responsavel;
 import adra.ifsp.edu.br.api.domain.repository.AssistidoResponsavelRepository;
+import adra.ifsp.edu.br.api.domain.repository.MatriculaRepository;
 import adra.ifsp.edu.br.api.domain.repository.ResponsavelRepository;
 import adra.ifsp.edu.br.api.exception.CpfDuplicadoException;
 import adra.ifsp.edu.br.api.exception.EntidadeNaoEncontradaException;
@@ -29,6 +30,7 @@ public class ResponsavelService {
     private final ResponsavelMapper responsavelMapper;
     private final AssistidoResponsavelRepository assistidoResponsavelRepository;
     private final AuditoriaService auditoriaService;
+    private final MatriculaRepository matriculaRepository;
 
     public ResponsavelResponseDTO cadastrar(ResponsavelRequestDTO dto) {
         verificarCpfDisponivel(dto.cpf(), null);
@@ -94,8 +96,16 @@ public class ResponsavelService {
     /** Seção "Assistidos vinculados" da ficha do responsável. */
     @Transactional(readOnly = true)
     public List<AssistidoVinculadoDTO> listarAssistidos(Long responsavelId) {
+        return listarAssistidos(responsavelId, null);
+    }
+
+    /** {@code ano}: ano de trabalho que não é o corrente — só os atendidos matriculados naquele ano. */
+    @Transactional(readOnly = true)
+    public List<AssistidoVinculadoDTO> listarAssistidos(Long responsavelId, Integer ano) {
         buscarEntidadePorId(responsavelId);
         return assistidoResponsavelRepository.findComAssistidoByResponsavelId(responsavelId).stream()
+                .filter(v -> ano == null || matriculaRepository
+                        .findByAssistido_AssistidoIdAndAno(v.getAssistido().getAssistidoId(), ano).isPresent())
                 .map(v -> new AssistidoVinculadoDTO(
                         v.getAssistido().getAssistidoId(),
                         v.getAssistido().getNomeCompleto(),
