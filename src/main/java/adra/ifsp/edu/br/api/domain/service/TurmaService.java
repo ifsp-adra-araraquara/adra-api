@@ -212,13 +212,7 @@ public class TurmaService {
 
     /** Ocupação no ano: 01/01 para ano futuro (início dos vínculos da rematrícula), 31/12 para ano passado. */
     private Map<Long, Integer> contarNoAno(List<Turma> turmas, int ano) {
-        if (turmas.isEmpty()) {
-            return Map.of();
-        }
-        LocalDate referencia = ano > LocalDate.now().getYear() ? LocalDate.of(ano, 1, 1) : LocalDate.of(ano, 12, 31);
-        List<Long> turmaIds = turmas.stream().map(Turma::getTurmaId).toList();
-        return turmaAlunosRepository.contarPorTurmaNoAno(turmaIds, ano, referencia).stream()
-                .collect(Collectors.toMap(linha -> (Long) linha[0], linha -> ((Long) linha[1]).intValue()));
+        return turmaAlunosRepository.ocupacaoNoAno(turmas.stream().map(Turma::getTurmaId).toList(), ano);
     }
 
     @CacheEvict(cacheNames = {CacheConfig.ESTRUTURA, CacheConfig.PAINEL}, allEntries = true)

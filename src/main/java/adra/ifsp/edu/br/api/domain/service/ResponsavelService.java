@@ -63,12 +63,27 @@ public class ResponsavelService {
 
     @Transactional(readOnly = true)
     public List<ResponsavelResponseDTO> listar() {
+        return listar(null);
+    }
+
+    /**
+     * Com {@code ano} (ano de trabalho que não é o corrente), só os responsáveis de atendidos
+     * matriculados naquele ano, com as contagens do ano. Sem ele, todos, como sempre.
+     */
+    @Transactional(readOnly = true)
+    public List<ResponsavelResponseDTO> listar(Integer ano) {
         // 2 consultas no total: os responsáveis e a contagem agrupada de vínculos.
-        Map<Long, long[]> contagens = assistidoResponsavelRepository.contarAssistidosPorResponsavel().stream()
+        List<Object[]> linhas = ano == null
+                ? assistidoResponsavelRepository.contarAssistidosPorResponsavel()
+                : assistidoResponsavelRepository.contarAssistidosPorResponsavelNoAno(ano);
+        Map<Long, long[]> contagens = linhas.stream()
                 .collect(Collectors.toMap(
                         linha -> (Long) linha[0],
                         linha -> new long[]{((Number) linha[1]).longValue(), ((Number) linha[2]).longValue()}));
-        return responsavelRepository.findAll().stream()
+        List<Responsavel> responsaveis = ano == null
+                ? responsavelRepository.findAll()
+                : responsavelRepository.findAllById(contagens.keySet());
+        return responsaveis.stream()
                 .map(r -> {
                     long[] c = contagens.getOrDefault(r.getResponsavelId(), new long[]{0, 0});
                     return responsavelMapper.paraDTO(r, (int) c[0], (int) c[1]);

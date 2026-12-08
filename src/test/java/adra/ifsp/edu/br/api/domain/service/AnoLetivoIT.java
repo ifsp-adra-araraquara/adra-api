@@ -91,6 +91,9 @@ class AnoLetivoIT {
     @Autowired private VinculoTurmaService vinculoTurmaService;
     @Autowired private TurmaService turmaService;
     @Autowired private SemanarioService semanarioService;
+    @Autowired private OficinaService oficinaService;
+    @Autowired private ResponsavelService responsavelService;
+    @Autowired private adra.ifsp.edu.br.api.domain.repository.OficinaTurmaRepository oficinaTurmaRepository;
     @Autowired private AssistidoRepository assistidoRepository;
     @Autowired private TurmaRepository turmaRepository;
     @Autowired private ChamadaRepository chamadaRepository;
@@ -273,6 +276,24 @@ class AnoLetivoIT {
         assertThat(semanarioService.listar(null, turma.getTurmaId(), null, null, PROXIMO, 0, 20).conteudo())
                 .extracting(s -> s.semanarioId()).containsExactly(semanario.getSemanarioId());
         assertThat(semanarioService.listar(null, turma.getTurmaId(), null, null, CORRENTE, 0, 20).conteudo()).isEmpty();
+
+        // Oficinas: as vagas ocupadas do card seguem o ano (o grupo tem 1 atendido no ano seguinte).
+        oficinaTurmaRepository.save(new adra.ifsp.edu.br.api.domain.model.OficinaTurma(oficina, turma));
+        Long oficinaId = oficina.getOficinaId();
+        assertThat(oficinaService.resumo(PROXIMO)).filteredOn(r -> r.oficinaId().equals(oficinaId))
+                .singleElement().extracting(r -> r.alunos()).isEqualTo(1L);
+        assertThat(oficinaService.resumo(null)).filteredOn(r -> r.oficinaId().equals(oficinaId))
+                .singleElement().extracting(r -> r.alunos()).isEqualTo(0L);
+
+        // Responsáveis: só os de atendidos matriculados no ano, com a contagem do ano.
+        var responsaveisDoProximo = responsavelService.listar(PROXIMO);
+        assertThat(responsaveisDoProximo).extracting(r -> r.cpf()).contains("13874161463").doesNotContain("80671061771");
+        assertThat(responsaveisDoProximo).filteredOn(r -> "13874161463".equals(r.cpf()))
+                .singleElement().satisfies(r -> {
+                    assertThat(r.totalAssistidos()).isEqualTo(1);
+                    assertThat(r.assistidosAtivos()).isEqualTo(1);
+                });
+        assertThat(responsavelService.listar(null)).extracting(r -> r.cpf()).contains("13874161463", "80671061771");
     }
 
     private Turma grupo(String nome) {

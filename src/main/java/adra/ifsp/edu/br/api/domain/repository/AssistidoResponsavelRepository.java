@@ -38,6 +38,21 @@ public interface AssistidoResponsavelRepository extends JpaRepository<AssistidoR
             """)
     List<Object[]> contarAssistidosPorResponsavel();
 
+    /**
+     * Mesmo formato de {@link #contarAssistidosPorResponsavel()}, só com os atendidos matriculados
+     * no ano: total = matrícula do ano em qualquer situação; ativos = matrícula não desligada.
+     * Responsável sem atendido no ano não aparece.
+     */
+    @Query("""
+            SELECT ar.responsavel.responsavelId, COUNT(DISTINCT m.assistido.assistidoId),
+                   COUNT(DISTINCT CASE WHEN m.status <> adra.ifsp.edu.br.api.domain.enums.StatusMatricula.DESLIGADA
+                                       THEN m.assistido.assistidoId END)
+              FROM AssistidoResponsavel ar, Matricula m
+             WHERE m.assistido = ar.assistido AND m.ano = :ano
+             GROUP BY ar.responsavel.responsavelId
+            """)
+    List<Object[]> contarAssistidosPorResponsavelNoAno(@Param("ano") Integer ano);
+
     /** Assistidos de um responsável com turma já carregada, em ordem alfabética. */
     @Query("""
             SELECT ar FROM AssistidoResponsavel ar

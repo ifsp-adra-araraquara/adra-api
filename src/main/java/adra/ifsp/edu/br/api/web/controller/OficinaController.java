@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import adra.ifsp.edu.br.api.domain.dto.historico.OficineiroHistoricoDTO;
+import adra.ifsp.edu.br.api.domain.service.AnoTrabalhoResolver;
 import adra.ifsp.edu.br.api.domain.service.HistoricoOficineiroService;
 import org.springframework.web.bind.annotation.*;
 
@@ -23,6 +24,7 @@ public class OficinaController {
 
     private final OficinaService oficinaService;
     private final HistoricoOficineiroService historicoOficineiroService;
+    private final AnoTrabalhoResolver anoTrabalho;
 
     /** Quem foi o oficineiro responsável e em qual período (mais recente primeiro). */
     @PreAuthorize("hasAnyRole('ASSISTENTE_SOCIAL', 'COORDENADOR')")
@@ -48,8 +50,8 @@ public class OficinaController {
     /** Números das turmas de cada oficina (dias, horário, vagas) para os cards. */
     @PreAuthorize("hasAnyRole('ASSISTENTE_SOCIAL', 'COORDENADOR')")
     @GetMapping("/resumo")
-    public ResponseEntity<List<OficinaResumoDTO>> resumo() {
-        return ResponseEntity.ok(oficinaService.resumo());
+    public ResponseEntity<List<OficinaResumoDTO>> resumo(@RequestParam(required = false) Integer ano) {
+        return ResponseEntity.ok(oficinaService.resumo(anoTrabalho.resolver(ano)));
     }
 
     @PreAuthorize("hasAnyRole('ASSISTENTE_SOCIAL', 'COORDENADOR')")
