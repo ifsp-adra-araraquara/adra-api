@@ -306,7 +306,7 @@ class AnoLetivoIT {
                 .containsExactly(renovou);
         assertThat(listaEventoService.atendidos(turmaIds, false, null)).extracting(a -> a.assistidoId())
                 .containsExactly(naoRenovou);
-        assertThat(frequenciaService.gradeMensal(turma.getTurmaId(), java.time.YearMonth.of(PROXIMO, 2)).linhas())
+        assertThat(frequenciaService.gradeMensal(turma.getTurmaId(), java.time.YearMonth.of(PROXIMO, 2)).alunos())
                 .extracting(l -> l.assistidoId()).containsExactly(renovou);
         assertThat(frequenciaService.historicoDoAtendido(renovou, PROXIMO)).isEmpty();
     }
