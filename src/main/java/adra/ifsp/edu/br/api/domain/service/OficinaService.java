@@ -15,6 +15,7 @@ import adra.ifsp.edu.br.api.domain.repository.OficinaResumoRepository;
 import adra.ifsp.edu.br.api.domain.repository.OficinaResumoRepository.TurmaDaOficina;
 import adra.ifsp.edu.br.api.domain.repository.OficinaSpecification;
 import adra.ifsp.edu.br.api.domain.repository.OficinaTurmaRepository;
+import adra.ifsp.edu.br.api.domain.repository.TurmaAlunosRepository;
 import adra.ifsp.edu.br.api.domain.repository.TurmaRepository;
 import adra.ifsp.edu.br.api.exception.EntidadeNaoEncontradaException;
 import lombok.RequiredArgsConstructor;
@@ -46,6 +47,7 @@ public class OficinaService {
     private final OficinaResumoRepository oficinaResumoRepository;
     private final OficinaTurmaRepository oficinaTurmaRepository;
     private final TurmaRepository turmaRepository;
+    private final TurmaAlunosRepository turmaAlunosRepository;
 
     @Cacheable(CacheConfig.ESTRUTURA)
     public List<OficinaResponseDTO> minhasOficinas(Long idOficineiro) {
@@ -141,7 +143,26 @@ public class OficinaService {
     @Cacheable(CacheConfig.ESTRUTURA)
     @Transactional(readOnly = true)
     public List<OficinaResumoDTO> resumo() {
-        return oficinaResumoRepository.turmasAtivas(LocalDate.now()).stream()
+        return resumo(null);
+    }
+
+    /**
+     * Com {@code ano} (ano de trabalho que não é o corrente), as vagas ocupadas são as daquele
+     * ano, como na tela Grupos; sem ele, as de hoje.
+     */
+    @Cacheable(CacheConfig.ESTRUTURA)
+    @Transactional(readOnly = true)
+    public List<OficinaResumoDTO> resumo(Integer ano) {
+        List<TurmaDaOficina> turmas = oficinaResumoRepository.turmasAtivas(LocalDate.now());
+        if (ano != null) {
+            Map<Long, Integer> ocupacao = turmaAlunosRepository.ocupacaoNoAno(
+                    turmas.stream().map(TurmaDaOficina::turmaId).distinct().toList(), ano);
+            turmas = turmas.stream()
+                    .map(t -> new TurmaDaOficina(t.oficinaId(), t.turmaId(), t.capacidade(), t.diasIso(),
+                            ocupacao.getOrDefault(t.turmaId(), 0)))
+                    .toList();
+        }
+        return turmas.stream()
                 .collect(Collectors.groupingBy(TurmaDaOficina::oficinaId))
                 .entrySet().stream()
                 .map(e -> new OficinaResumoDTO(

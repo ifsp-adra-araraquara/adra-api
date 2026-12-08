@@ -3,6 +3,7 @@ package adra.ifsp.edu.br.api.web.controller;
 import adra.ifsp.edu.br.api.domain.dto.responsavel.AssistidoVinculadoDTO;
 import adra.ifsp.edu.br.api.domain.dto.responsavel.ResponsavelRequestDTO;
 import adra.ifsp.edu.br.api.domain.dto.responsavel.ResponsavelResponseDTO;
+import adra.ifsp.edu.br.api.domain.service.AnoTrabalhoResolver;
 import adra.ifsp.edu.br.api.domain.service.ResponsavelService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 public class ResponsavelController {
 
     private final ResponsavelService responsavelService;
+    private final AnoTrabalhoResolver anoTrabalho;
 
     @PreAuthorize("hasAnyRole('COORDENADOR', 'ASSISTENTE_SOCIAL')")
     @PostMapping
@@ -30,8 +32,8 @@ public class ResponsavelController {
 
     @PreAuthorize("hasAnyRole('COORDENADOR', 'ASSISTENTE_SOCIAL')")
     @GetMapping
-    public ResponseEntity<List<ResponsavelResponseDTO>> listar() {
-        return ResponseEntity.ok(responsavelService.listar());
+    public ResponseEntity<List<ResponsavelResponseDTO>> listar(@RequestParam(required = false) Integer ano) {
+        return ResponseEntity.ok(responsavelService.listar(anoTrabalho.resolver(ano)));
     }
 
     /** Assistidos ligados a este responsável (ficha do responsável). */

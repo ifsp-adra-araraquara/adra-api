@@ -12,6 +12,8 @@ import org.springframework.data.repository.query.Param;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 public interface TurmaAlunosRepository extends JpaRepository<TurmaAlunos, Long> {
 
@@ -110,4 +112,17 @@ public interface TurmaAlunosRepository extends JpaRepository<TurmaAlunos, Long> 
             """)
     List<Object[]> contarPorTurmaNoAno(@Param("turmaIds") Collection<Long> turmaIds, @Param("ano") Integer ano,
                                        @Param("referencia") LocalDate referencia);
+
+    /**
+     * Ocupação de cada grupo no ano: na data de referência 01/01 de um ano futuro ou 31/12 de um
+     * ano passado (ver {@link #contarPorTurmaNoAno}). Grupo sem ninguém fica fora do mapa.
+     */
+    default Map<Long, Integer> ocupacaoNoAno(Collection<Long> turmaIds, int ano) {
+        if (turmaIds.isEmpty()) {
+            return Map.of();
+        }
+        LocalDate referencia = ano > LocalDate.now().getYear() ? LocalDate.of(ano, 1, 1) : LocalDate.of(ano, 12, 31);
+        return contarPorTurmaNoAno(turmaIds, ano, referencia).stream()
+                .collect(Collectors.toMap(linha -> (Long) linha[0], linha -> ((Number) linha[1]).intValue()));
+    }
 }
