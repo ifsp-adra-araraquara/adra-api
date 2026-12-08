@@ -39,8 +39,9 @@ public class ResponsavelController {
     /** Assistidos ligados a este responsável (ficha do responsável). */
     @PreAuthorize("hasAnyRole('COORDENADOR', 'ASSISTENTE_SOCIAL')")
     @GetMapping("/{id}/assistidos")
-    public ResponseEntity<List<AssistidoVinculadoDTO>> listarAssistidos(@PathVariable Long id) {
-        return ResponseEntity.ok(responsavelService.listarAssistidos(id));
+    public ResponseEntity<List<AssistidoVinculadoDTO>> listarAssistidos(@PathVariable Long id,
+                                                                       @RequestParam(required = false) Integer ano) {
+        return ResponseEntity.ok(responsavelService.listarAssistidos(id, anoTrabalho.resolver(ano)));
     }
 
     @PreAuthorize("hasAnyRole('COORDENADOR', 'ASSISTENTE_SOCIAL')")
