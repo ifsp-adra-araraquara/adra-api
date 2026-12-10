@@ -50,6 +50,17 @@ O Supabase Auth só autentica e devolve o `sub`. O resto acontece na API:
 
 Autorização e auditoria ficam na API. A RLS fechada impede acesso ao banco por fora.
 
+**Em produção:**
+
+- **API:** roda no Docker Compose de um droplet da DigitalOcean, atrás do Caddy, que faz o TLS de `api.adraararaquara.org`.
+- **Conexões com o Supabase:**
+  - Postgres via pooler (JDBC);
+  - Storage via REST;
+  - Auth via JWKS e API admin.
+- **E-mails:** saem pelo SMTP do Brevo.
+- **DNS:** é gerenciado no Wix.
+- **Deploy:** o GitHub Actions testa e constrói a imagem, publica no GHCR e atualiza o droplet por SSH.
+
 Perfis: **Coordenador** (com a flag opcional **Administrador**), **Assistente Social**, **Educador Social** e **Oficineiro**.
 
 ```text
