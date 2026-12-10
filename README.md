@@ -1,28 +1,95 @@
 # adra-api
 
-API do ADRA — assistidos, responsáveis e usuários.
+API do **Sistema de Gestão da ADRA Araraquara**, desenvolvido em parceria com o IFSP.
 
-O Supabase Auth só autentica e devolve o `sub`. A API valida esse token via
-JWKS, acha o usuário pelo `auth_uid` e emite o próprio JWT com o perfil.
-Autorização e auditoria ficam aqui; a RLS fechada impede acesso ao banco por
-fora.
+O sistema substitui as planilhas e fichas em papel da ADRA. Ele cobre o pré-cadastro das famílias, a matrícula anual dos atendidos, a chamada por grupo, os semanários, o acompanhamento disciplinar, as notificações e os indicadores do projeto. Os dados são segmentados por ano letivo.
 
-## Rodando
+**Status:** em produção, com deploy contínuo a cada merge na `main`.
 
-```bash
-make up      # Postgres e Auth locais
-make reset   # derruba o schema adra
-make run     # API em localhost:8080; o Flyway recria o schema no boot
-make seed    # usuários fictícios e identidades
+O front-end está em [adra-web](https://github.com/ifsp-adra-araraquara/adra-web).
+
+## Sumário
+
+- [Stack](#stack)
+- [Arquitetura](#arquitetura)
+- [Início rápido](#início-rápido)
+- [Variáveis de ambiente](#variáveis-de-ambiente)
+- [Ambientes](#ambientes)
+- [E-mails](#e-mails)
+- [Banco](#banco)
+- [Container Docker](#container-docker)
+- [Deploy](#deploy)
+- [Backup](#backup)
+- [Testes](#testes)
+- [Instalando as dependências](#instalando-as-dependências)
+- [Contribuindo](#contribuindo)
+- [Licença](#licença)
+
+## Stack
+
+| Camada | Tecnologia |
+| --- | --- |
+| Linguagem e framework | Java 21, Spring Boot 4, Spring Security, Spring Data JPA, Lombok |
+| Banco | PostgreSQL (Supabase), migrations com Flyway |
+| Autenticação | Supabase Auth (login) e JWT próprio da API (autorização) |
+| Arquivos | Supabase Storage |
+| E-mail | SMTP do Brevo |
+| Antirrobô | Cloudflare Turnstile, no pré-cadastro público |
+| Testes | JUnit 5 e Testcontainers (PostgreSQL) |
+| Infraestrutura | Docker, Caddy (HTTPS), DigitalOcean, GitHub Actions, GHCR |
+
+## Arquitetura
+
+![Arquitetura do Sistema ADRA](docs/arquitetura.png)
+
+O Supabase Auth só autentica e devolve o `sub`. O resto acontece na API:
+
+1. Ela valida esse token via JWKS.
+2. Acha o usuário pelo `auth_uid`.
+3. Emite o próprio JWT, com o perfil.
+
+Autorização e auditoria ficam na API. A RLS fechada impede acesso ao banco por fora.
+
+Perfis: **Coordenador** (com a flag opcional **Administrador**), **Assistente Social**, **Educador Social** e **Oficineiro**.
+
+```text
+src/main/java/adra/ifsp/edu/br/api/
+├── web/controller/     # endpoints REST (/api/...)
+├── domain/
+│   ├── model/          # entidades JPA
+│   ├── repository/     # Spring Data e Specifications
+│   ├── service/        # regras de negócio
+│   ├── dto/ mapper/    # contratos de entrada e saída
+│   ├── enums/ validation/
+├── infra/              # Brevo, Supabase Admin, Storage, Turnstile
+├── config/             # segurança, cache, transações
+└── exception/          # tratamento global de erros
+src/main/resources/
+├── db/migration/       # migrations do Flyway
+└── templates/          # templates de e-mail
 ```
 
-Local não precisa de segredo, usa as chaves de demonstração da CLI. `make down`
-derruba.
+## Início rápido
 
-Quem cria o schema é o Flyway, no boot. Por isso o `make seed` vem depois do
-`make run`. Ele insere os usuários fictícios e cria a identidade de cada um no
-Auth local. Os e-mails e a senha são os mesmos do stage, para não ter que
-decorar dois conjuntos de credencial. Senha `mudar123`:
+Pré-requisitos: Java 21, Docker, `make` e a Supabase CLI. Os detalhes por sistema operacional estão em [Instalando as dependências](#instalando-as-dependências).
+
+```bash
+git clone https://github.com/ifsp-adra-araraquara/adra-api.git
+cd adra-api
+make up      # Postgres e Auth locais (Supabase CLI)
+make reset   # derruba o schema adra
+make run     # API em localhost:8080; o Flyway recria o schema no boot
+make seed    # em outro terminal: usuários fictícios e identidades
+```
+
+Localmente não é preciso segredo: o perfil `local` usa as chaves de demonstração da CLI. Para derrubar tudo, use `make down`. O `make help` lista todos os comandos.
+
+O `make seed` vem depois do `make run` porque quem cria o schema é o Flyway, no boot. O seed:
+
+- insere os usuários fictícios;
+- cria a identidade de cada um no Auth local.
+
+Os e-mails e a senha são os mesmos do stage. A senha de todos é `mudar123`:
 
 | E-mail | Perfil |
 | --- | --- |
@@ -31,8 +98,37 @@ decorar dois conjuntos de credencial. Senha `mudar123`:
 | `sociopedagogico@adra.com` | Educador Social |
 | `assistentesocial@adra.com` | Assistente Social (só local) |
 
-O `supabase/config.toml` copia o que está em stage e produção: signup público
-desligado, senha mínima de 8 com letra e número, JWT em ES256.
+Teste rápido de saúde da API:
+
+```bash
+curl http://localhost:8080/actuator/health   # {"status":"UP"}
+```
+
+O `supabase/config.toml` copia o que está em stage e produção:
+
+- signup público desligado;
+- senha mínima de 8 caracteres, com letra e número;
+- JWT em ES256.
+
+## Variáveis de ambiente
+
+O perfil `local` não precisa de nenhuma. Para stage e produção:
+
+1. Copie o `.env.example` para `.env.stage` ou `.env.prod`. Nenhum dos dois vai para o git.
+2. Preencha as variáveis abaixo.
+
+| Variável | Uso |
+| --- | --- |
+| `SUPABASE_PASSWORD` | Senha do Postgres do Supabase |
+| `SUPABASE_SERVICE_KEY` | Chave de serviço, usada para convites e Storage. Nunca vai para o front |
+| `ADRA_JWT_SEGREDO` | Segredo do JWT emitido pela API |
+| `BREVO_SMTP_LOGIN` e `BREVO_SMTP_KEY` | Credenciais do SMTP do Brevo |
+| `TURNSTILE_SEGREDO` | Segredo do Turnstile, para validar o pré-cadastro |
+| `NOTIFICACAO_EMAIL_LIGADO` | Liga o resumo diário por e-mail (padrão `false`) |
+| `SPRING_PROFILES_ACTIVE` e `API_DOMAIN` | Só no `.env` do servidor |
+| `BACKUP_*` e `SUPABASE_S3_*` | Só no `.env` do servidor, para o backup |
+
+Uma variável de ambiente do sistema tem prioridade sobre o arquivo. É assim que o CI e o deploy injetam os valores.
 
 ## Ambientes
 
@@ -127,7 +223,7 @@ Ele é o único arquivo que não foi criado pelo `make migration`. Não mexa nel
 
 ## Container Docker
 
-Isto **não** é o jeito de desenvolver, para isso use no `make run` (ou `make stage`), que
+Isto **não** é o jeito de desenvolver. Para isso, use o `make run` (ou `make stage`), que
 tem hot reload e reinicia em segundos. O container serve para conferir o que vai
 para o servidor no deploy: a imagem constrói, sobe atrás do [Caddy](https://caddyserver.com)
 com HTTPS, e as variáveis chegam certas.
@@ -135,20 +231,19 @@ com HTTPS, e as variáveis chegam certas.
 ```bash
 make docker-stage   # imagem rodando contra o banco de stage
 make docker-prod    # imagem rodando contra o banco de producao
-make docker-logs    # acompanha os logs 
-make docker-down    # derruba tudo.
+make docker-logs    # acompanha os logs
+make docker-down    # derruba tudo
 ```
 
-O `docker-stage` lê os segredos do seu `.env.stage`
-O `docker-prod` do `.env.prod` 
-Em resumo, os mesmos arquivos que o `make stage` e o `make prod` já usam.
+O `docker-stage` lê os segredos do `.env.stage` e o `docker-prod`, do `.env.prod`: os mesmos
+arquivos que o `make stage` e o `make prod` já usam.
 
 Na sua máquina o domínio é `localhost`, então o Caddy assina com a CA local dele
 e você chega na API por `https://localhost`. Precisa de `curl -k`, porque o
 certificado não é de uma autoridade pública.
 
 A aplicação não publica porta no host: só o Caddy fala com ela. E a imagem não
-tem profile embutido sem `SPRING_PROFILES_ACTIVE` ela falha no boot, de
+tem profile embutido: sem `SPRING_PROFILES_ACTIVE` ela falha no boot, de
 propósito, para nunca subir apontando para o banco errado.
 
 Se faltar alguma variável, o compose recusa antes de subir e diz qual é.
@@ -315,14 +410,20 @@ Depois, aponte o `application-prod.properties` e o `.env` para o projeto novo.
 
 ## Testes
 
-`make test` roda `./gradlew test`. Os testes sobem o próprio Postgres via
-Testcontainers, então não dependem do `make up`.
+```bash
+make test   # equivale a ./gradlew test
+```
+
+Os testes sobem o próprio Postgres via Testcontainers. Por isso dependem só do Docker, e não do `make up`. Em pull request, o GitHub Actions roda a mesma suíte.
 
 ## Instalando as dependências
 
-Java 21, Docker, `make` e a
-[Supabase CLI](https://github.com/supabase/cli/releases) — baixe o `.rpm` ou o
-`.deb` da última release, não existe pacote dela no dnf nem no apt.
+Você vai precisar de:
+
+- Java 21;
+- Docker;
+- `make`;
+- a [Supabase CLI](https://github.com/supabase/cli/releases). Ela não tem pacote no dnf nem no apt: baixe o `.rpm` ou o `.deb` da última release.
 
 **Fedora**
 
@@ -336,18 +437,41 @@ sudo dnf install java-21-openjdk-devel make curl
 sudo apt install openjdk-21-jdk make curl
 ```
 
-Docker nos dois: [docs.docker.com/engine/install](https://docs.docker.com/engine/install/).
-No Mint use as instruções do Ubuntu; não é oficialmente suportado, mas funciona.
+**Docker:** siga [docs.docker.com/engine/install](https://docs.docker.com/engine/install/). No Mint, use as instruções do Ubuntu; ele não é oficialmente suportado, mas funciona.
+
+**macOS**
+
+```bash
+brew install openjdk@21 make supabase/tap/supabase
+brew install --cask docker
+```
 
 **Windows 11**
 
-O `make` e os scripts são de shell, então roda tudo dentro do WSL2 e segue as
-instruções do Ubuntu acima:
+O `make` e os scripts são de shell, então tudo roda dentro do WSL2. Siga as instruções do Ubuntu acima, depois de:
 
 ```powershell
 wsl --install -d Ubuntu
 winget install --id Docker.DockerDesktop
 ```
 
-Depois ative a integração com o WSL no Docker Desktop, em
-Settings > Resources > WSL integration.
+Por fim, ative a integração com o WSL no Docker Desktop, em Settings > Resources > WSL integration.
+
+## Contribuindo
+
+1. Abra uma issue descrevendo a demanda ou a melhoria.
+2. Crie uma branch a partir da `main`: `feature/...`, `fix/...` ou `bugfix/...`.
+3. Mudou o banco? Crie a migration com `make migration` (veja [Banco](#banco)). Nunca edite uma migration que já rodou.
+4. Rode `make test` antes de abrir o PR.
+5. Use mensagens de commit no padrão [Conventional Commits](https://www.conventionalcommits.org/pt-br/), por exemplo `feat(chamada): ...` ou `fix(disciplinar): ...`.
+6. Abra o pull request para a `main`. O merge dispara o deploy em produção.
+
+**Cuidados com produção:**
+
+- Migrations devem ser aditivas. Nada de `DROP` ou `UPDATE` em massa sobre dados existentes.
+- Parâmetros novos em endpoints devem ser opcionais, para o front publicado continuar funcionando.
+- Publique a API antes do front.
+
+## Licença
+
+Este repositório ainda não tem licença definida. Até que uma seja adicionada, todos os direitos ficam reservados aos autores e à ADRA Araraquara.
