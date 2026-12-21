@@ -71,12 +71,12 @@ class MatriculaIT {
         jdbcTemplate.execute("alter table adra.assistido_responsavel alter column criado_em set default now()");
         jdbcTemplate.execute("alter table adra.log_auditoria alter column data_hora set default now()");
 
-        Turma novo = new Turma();
-        novo.setNomeTurma("Grupo Matrícula");
-        novo.setTurno(Turno.MANHA);
-        novo.setCapacidade(20);
-        novo.setDiasDaSemana(new ArrayList<>());
-        grupo = turmaRepository.save(novo);
+        // Mesma regra da migration (o schema dos testes vem das entidades e não tem índices parciais).
+        jdbcTemplate.execute("create unique index if not exists uq_turma_aluno_um_ativo_por_matricula"
+                + " on adra.turma_aluno (assistido_id, coalesce(matricula_id, 0))"
+                + " where status = 'ATIVO' and data_saida is null");
+
+        grupo = salvarGrupo("Grupo Matrícula");
     }
 
     @Test
@@ -150,12 +150,7 @@ class MatriculaIT {
         AssistidoResponseDTO criado = assistidoService.cadastrar(dados("Davi Matrícula", grupo.getTurmaId(), true, false));
         sincronizar();
 
-        Turma outro = new Turma();
-        outro.setNomeTurma("Outro Grupo");
-        outro.setTurno(Turno.TARDE);
-        outro.setCapacidade(20);
-        outro.setDiasDaSemana(new ArrayList<>());
-        outro = turmaRepository.save(outro);
+        Turma outro = salvarGrupo("Outro Grupo");
 
         assistidoService.atualizar(criado.assistidoId(), edicao("Davi Matrícula", outro.getTurmaId(), true, false));
         sincronizar();
@@ -166,6 +161,31 @@ class MatriculaIT {
                 "select matricula_id from adra.turma_aluno where assistido_id = ?", Long.class, criado.assistidoId()))
                 .hasSize(2)
                 .containsOnly(matriculaId);
+    }
+
+    @Test
+    @DisplayName("Trocar de grupo antes de o ano da matrícula começar substitui o vínculo, sem deixar histórico")
+    void trocaDeGrupoAntesDoInicioDoAno() {
+        AssistidoResponseDTO criado = assistidoService.cadastrar(
+                dados("Eva Matrícula", grupo.getTurmaId(), true, false), null, anoCorrente + 1);
+        sincronizar();
+
+        Turma outro = salvarGrupo("Grupo do Próximo Ano");
+        assistidoService.atualizar(criado.assistidoId(), edicao("Eva Matrícula", outro.getTurmaId(), true, false));
+        sincronizar();
+
+        assertThat(jdbcTemplate.queryForList(
+                "select turma_id from adra.turma_aluno where assistido_id = ?", Long.class, criado.assistidoId()))
+                .containsExactly(outro.getTurmaId());
+    }
+
+    private Turma salvarGrupo(String nome) {
+        Turma turma = new Turma();
+        turma.setNomeTurma(nome);
+        turma.setTurno(Turno.MANHA);
+        turma.setCapacidade(20);
+        turma.setDiasDaSemana(new ArrayList<>());
+        return turmaRepository.save(turma);
     }
 
     private StatusMatricula statusDaMatricula(Long assistidoId) {

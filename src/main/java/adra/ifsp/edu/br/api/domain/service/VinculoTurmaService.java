@@ -71,6 +71,8 @@ public class VinculoTurmaService {
             if (vinculoAntigo.getDataEntrada().isAfter(hoje)) {
                 // Ainda nem começou (ano seguinte): trocar de grupo é corrigir, não encerrar.
                 turmaAlunosRepository.delete(vinculoAntigo);
+                // Exclui já: senão o insert do novo vínculo vem antes e viola o índice único.
+                turmaAlunosRepository.flush();
                 continue;
             }
             vinculoAntigo.setDataSaida(hoje);
