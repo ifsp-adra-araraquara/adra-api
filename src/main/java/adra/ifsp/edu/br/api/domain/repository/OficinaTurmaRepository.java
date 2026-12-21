@@ -22,7 +22,7 @@ public interface OficinaTurmaRepository extends JpaRepository<OficinaTurma, Long
 
     List<OficinaTurma> findByTurma_TurmaIdInAndAtivoTrue(Collection<Long> turmaIds);
 
-    List<OficinaTurma> findByOficina_OficineiroResponsavel_UsuarioIdAndAtivoTrue(Long oficineiroId);
+    List<OficinaTurma> findByOficina_OficineiroResponsavel_UsuarioIdAndAtivoTrueAndTurma_AtivoTrue(Long oficineiroId);
 
     /** O oficineiro tem alguma oficina que atende este grupo? (ver AcessoTurmaService) */
     boolean existsByTurma_TurmaIdAndOficina_OficineiroResponsavel_UsuarioIdAndAtivoTrue(Long turmaId, Long oficineiroId);

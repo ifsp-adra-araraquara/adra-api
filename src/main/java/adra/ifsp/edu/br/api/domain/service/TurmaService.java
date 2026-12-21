@@ -60,11 +60,11 @@ public class TurmaService {
     private final ChamadaRepository chamadaRepository;
 
     /**
-     * Grupos atendidos pelas oficinas do oficineiro, já com o nome da oficina
+     * Grupos ativos atendidos pelas oficinas do oficineiro, já com o nome da oficina
      * e a quantidade de alunos ativos — aba "Minhas turmas" do oficineiro.
      */
     public List<TurmaComAlunosResponseDTO> minhasTurmas(Long idOficineiro) {
-        return oficinaTurmaRepository.findByOficina_OficineiroResponsavel_UsuarioIdAndAtivoTrue(idOficineiro).stream()
+        return oficinaTurmaRepository.findByOficina_OficineiroResponsavel_UsuarioIdAndAtivoTrueAndTurma_AtivoTrue(idOficineiro).stream()
                 .map(vinculo -> TurmaComAlunosResponseDTO.fromVinculo(
                         vinculo,
                         assistidoRepository.countByTurma_TurmaIdAndStatus(vinculo.getTurma().getTurmaId(), StatusGeral.ATIVO)
